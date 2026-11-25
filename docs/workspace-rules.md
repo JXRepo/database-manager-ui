@@ -1,0 +1,119 @@
+# Graph, Charts and study requirements
+
+## Collections and temporary selections
+
+- Graph starts with private research collections beside Charts; Search and My Data can open selected accessible objects, and detail pages offer Details / Graph navigation plus the standalone object workspace
+- ResearchCollection stores owner, title, description and member references without changing raw JSON or object permissions; an object may belong to multiple collections, and deleting a collection never deletes its objects
+- Temporary selections retain at most 500 objects and eight session entries; saved collections hold at most 1,000 members; all selection mutations validate the entire request and reject invalid or unavailable objects without partial changes
+- Temporary selection membership is authoritative in an owner/session-bound database bucket; serialize creation and append, retain explicit creation order across PostgreSQL JSONB, and never let later Django session saves overwrite it. Adopt legacy session entries once on an explicit mutation and retain expiry markers while the underlying session is live
+- Temporary selection expiry is seven days after creation or change, capped by session expiry; reads do not renew it. Use the explicit cleanup command for expired/orphan buckets, without acquiring other bucket locks during ordinary selection creation
+- Every collection read, graph, count and export starts from currently accessible members; only the owner can view or manage the collection, and collection membership never grants record access
+- Offer explicit owner-only POST cleanup of unavailable member references without exposing hidden titles or counts; keep records and permissions unchanged and retain references until that action is requested
+- Collection graphs distinguish declared top-level relation strings from software and phase name groups; recognize explicit DOI spelling variants, retain case-sensitive other references, and never infer shared scientific identity or dependency from matching labels
+- Keep collection group and member views bounded to 25 entries with missing-metadata groups, exact accessible counts, preserved navigation and a compact supplied-metadata table; single-object graph links open the detail Graph tab
+- Automatically expand collection overviews of at most eight accessible objects only within a 25-node budget; show each object once with every actual group edge, default to Members when references are absent, and preserve explicit grouping choices
+- Keep Save or add selection collapsed unless a form/action error needs attention; Select more data and Select from My Data append directly to the current collection or same temporary selection, deduplicating and rechecking access and limits without partial changes
+- Carry a signed user-bound graph_context through selection filters, Clear, object Details/Graph, standalone graphs and copied links; restore group, group page, member page and current presentation, reject invalid continuation POSTs, and never expose another user's collection title
+- Collection JSON export streams accessible original records; temporary selection export rejects stale selections instead of silently exporting a partial set; collection image exports explicitly cover the current page and view
+- Collection graphs use internal scalar JSONData.collection_summary projections; refresh on data saves/bulk insertion, invalidate direct/bulk raw-data updates, and exclude stale projections from implicit deferred data saves. Apply current access rules before every summary read and keep original JSON/exports unchanged
+- Prewarm legacy summaries during deployment in restartable batches. Web fallback checks at most 25 missing records and 16 MiB of actual database JSON bytes with a one-second boundary check, shows real preparation progress without a partial graph, stops automatic requests on failure, and requires operator preparation for unknown/oversized records
+- Metadata-derived graph connections remain read only and use the shared metadata compatibility view; retain original JSON and exports and never infer scientific relationships
+
+## Manual relationships
+
+- Saved private collections support explicitly user-entered directed relationships between currently accessible members; keep these annotations in CollectionRelationship, distinguish them with Manual labels and dashed arrows, and never modify uploaded JSON
+- Manual relationship saves and deletes require POST, CSRF, collection ownership, current access and membership for both old and new endpoints, a collection transaction lock, and matching revisions for existing links; stale writes return 409 without overwriting
+- Sharing changes lock the affected object and deletion locks the affected collection or ordered data objects before collecting cascades; recheck accessible membership with a fresh query after waiting for object locks
+- Trim relationship names, require 1–120 characters on one line, reject self-links and exact duplicate directed links, and cap each collection at 1,000 relationships; remove incident links atomically when removing members and cascade object/collection deletion
+- Filter both endpoints before relationship reads, counts and exports; access revocation hides entire annotations without revealing hidden IDs or counts, and temporary selections must be saved before editing
+- Keep manual relationship lists at 12 entries per page and graph overlays at 100 visible connections with distinct paths and explicit scope counts; selecting a relationship shows only that manual connection and both accessible endpoints across member pages, preserves focus through signed return navigation, and resolves dense pointer selection to the nearest curve
+- Support drag, click/keyboard and native forms for manual links; failed or unconfirmed saves retain input without automatic retries, and exports distinguish original object JSON from the versioned manual-relationship document
+
+## Single-object graphs
+
+- Graph selection and direct URLs enforce the same owner, public and explicit share permissions as details; reject malformed or repeated object selections without falling back to another record
+- Keep the standalone object chooser at graph/?choose=1 as one searchable list with direct record links and 25 objects per page; avoid duplicate selection cards or an oversized welcome panel, search title and identifier with the shared whole word matcher, and retain the current graph while browsing choices
+- Relationship model nodes belong to their supplied phase entry; keep equal phase names separate and never use phase_id as a name
+- Relationship output nodes reuse the detail plot's available series, show complete sample counts and supplied units, and distinguish calculated equivalents without copying curve arrays into the graph
+- Graph keeps a large canvas open with node details on the right; bound scrolling, retain full names in the inspector, and support keyboard, ordinary GET selection and native links without JavaScript
+- Graph supports fit, zoom, background dragging, connection focus, node word/type search and incoming/outgoing navigation; keep stable field/entry node anchors, history navigation and copied links within the selected accessible object
+- Graph labels incoming relationships at their card connection headers; Compact shows names and relations, Detailed adds up to three supplied field previews with explicit model units prioritized, and both views retain full inspector values without adding placeholders
+- Graph view switches update immediately and preserve the current node; carry view and node state through interactive chooser navigation, history and copied URLs, keep native GET view links working, and export the chosen complete layout with portable field previews
+- Graph model parameters retain explicitly supplied model units without inferring mappings; summarize large containers, preserve complete detail/JSON access, and keep separate loading conditions with their recorded type, mode, targets and counts without inventing steps or physical interpretation
+- Single-object Graph SVG/PNG downloads include the complete graph regardless of the current viewport or focus; collection downloads include the current graph page and view; use portable SVG text and bound PNG to 8,192 pixels per side and 16 million pixels total
+
+## Charts
+
+- Charts defaults to Public database (all access_type="all" objects); My data includes only the current user's public uploads unless Include private data is selected, which adds their own private uploads; received private shares are excluded from these two scopes
+- Validate a single include_private=0/1 value, reset pagination on scope changes, and preserve valid private inclusion in the object list; valid old all/shared scope links redirect to Public database
+- Use the shared metadata compatibility view, keep raw JSON out of retained statistical summaries, and never change stored data or exports while computing statistics
+- Count each object once per case-insensitive category label; multiple phases, models, descriptions or loading conditions may contribute to multiple labels
+- Charts groups explicit Abaqus and Abaqus CAE naming variants, ignoring case and separators, as Abaqus; deduplicate aliases within each object and apply the same grouping to saved software filters, without changing stored JSON, exports or object-list descriptions
+- Loading heatmap pairs require nonempty text loading_type and loading_mode in the same mechanical_BC entry; deduplicate each pair per object, exclude incomplete or ambiguous pairs from cells and axes, and retain existing object-level loading bookmarks
+- Chart marks, category labels and the coverage legend show visible immediate tooltips with JavaScript and native descriptions without JavaScript; keyboard focus shows the same information, and leaving, scrolling or Escape clears the tooltip; clicking must not navigate, add filters or reload the page
+- Charts has no chart selection strip; old overview condition and preference URLs clear those values and pagination while preserving scope and private-inclusion arguments, including repeated or invalid ones
+- Existing bookmarked conditions remain supported only on the separate show=objects list and refine the same object with AND, including repeated labels and numeric intervals; returning to Charts restores the scoped overview
+- Numeric chart boundaries and drillthrough must share exact Decimal comparisons, retain original extrema and never lose observations after Fahrenheit conversion
+- Convert temperatures only from explicit supported units to Kelvin; exclude missing, invalid, unknown-unit and below-zero temperatures instead of using zero
+- Grain counts are phase observations, with distinct-object counts for navigation; recognize grain_count and the explicit grain_number alias within orientation, unwrap scalar wrappers and exclude conflicting alternative values
+- Availability includes all supported mechanical components and supplied equivalent arrays; calculated equivalents require an absent equivalent field and all six components, following detail-page behavior
+- Charts is a dataset coverage and discovery page: show separate materials/microstructure and simulation setup category charts, condition distributions and output availability; View data opens the accessible objects and their detail pages
+- Keep individual stress–strain plots and curve downloads on the detail page; do not duplicate a single object's response or infer scientific comparability from aggregate metadata
+- Count matching stress–strain availability only when the same component is available in both groups, including supplied or eligible calculated equivalents; keep the legacy result=paired filter's both-groups meaning
+- Use a disjoint, exhaustive matching/without_matching stress–strain coverage pie chart; overlapping phase, software, model and output counts use bars or tables with percentages of selected objects available in hover details, never misleading pie proportions
+- Charts omits per-card Data table sections; preserve exact counts, hover details, and expandable charts for remaining categories and loading combinations
+- Show complete phase, constitutive model, texture and software names with wrapping and enough space, including expanded categories; use bounded scrolling for unusually long labels
+- Charts phase categories and saved phase filters ignore only the trailing `(synthetic reference)` marker, ignoring case, and count each object once per resulting name; preserve other parenthetical qualifiers and keep original names in object lists, detail pages, stored JSON and exports
+- Keep specific constitutive model names and the Elastic / Plastic color legend; omit repeated family suffixes from visible labels while retaining families in hover details
+- Group constitutive model bars with Elastic first and Plastic second, ordering each family by object count; show up to three per family initially and retain the remaining names in More categories
+- Exclude the explicit `No plasticity in this elastic reference` marker from model chart rows and model coverage counts, ignoring case and surrounding whitespace; retain original metadata, exports and saved filter matching, and do not hide actual models reported by the same object
+- Omit repeated With data/Total card counts and explanatory footers; card-heading hover and keyboard focus retain coverage, inclusion rules and phase-observation denominators, with native titles without JavaScript
+- Phase marks show counts with percentages in hover details; loading Mode belongs below the columns, and exact cell counts replace the separate gradient scale
+- Use equal-width numeric histogram intervals with empty bins and an inclusive final maximum; constant temperatures use one frequency column and constant grain counts use one point; distinguish observations from distinct objects
+- Render aggregate charts as server-side SVG that remains visible without JavaScript; retain units, distinguishable ticks and exact numerical intervals in hover details, with each category's coverage and observation denominator available from its heading
+- Do not infer physical comparability, combine mixed-unit mechanical extrema, or describe metadata and array availability as a validation pass
+- Preserve active filters and permissions in the object list and pagination; invalid filters show errors and no records, never a broader selection
+- Keep classification counts and distribution units visible, with denominators in hover details; preserve empty states, long labels, expandable categories, keyboard operation and ordinary GET navigation without JavaScript
+- Verify desktop layout and drillthrough with `DEBUG=True ... manage.py test apps.charts`; the browser test needs Chromium and Node with global WebSocket and must not be skipped
+
+## Study workspace
+
+- Collections and temporary selections support Parameter map, Explore and Compare with up to four ordered accessible member IDs; the first is the explicit reference, and saved collection entry links open Parameter map
+- Preserve comparison pins across member searches/pages, source-detail return links, manual relationship saves/deletes and temporary collection saves; validate signed navigation before mutations
+- Reject invalid, repeated, inaccessible or nonmember comparison IDs as a whole selection; never silently drop an object or reveal inaccessible titles
+- Compare recorded settings only, retaining phase/loading order, numeric precision and explicit units; do not infer physical comparability, align phases by name or infer causal relationships
+- Distinguish matching, differing and incomplete rows; missing, ambiguous or truncated values must never produce a complete equality fingerprint, and Differences & gaps retains incomplete rows
+- Use version 3 collection summaries with a bounded comparison projection (eight entries per field, 240 characters per displayed value and 32 KiB total) and a separate scalar parameter-map projection; keep raw arrays out of retained summaries
+- Ordinary graphs may read legacy summaries; comparison preparation upgrades selected records only within existing request budgets, while deployment backfill upgrades outdated versions in bounded batches
+- Show schema locators as Recognized fields, with links to complete source metadata/curves; comparison CSV is a bounded snapshot with formula protection, separate from unchanged original JSON exports
+- Find comparison candidates only among currently accessible collection or temporary-selection members, using the first pin as reference; require at least one complete matching field and one distinct differing field, show supplied-value evidence, and separate incomplete results from matches and contradictions
+- Candidate matching uses complete existing field fingerprints without similarity scores, unit conversions or scientific inference; keep matching results at 25 per page and incomplete previews at ten, with complete accessible counts
+- Share one summary-preparation budget across graph, comparison and candidate search; prepare the complete candidate scope before returning results, never expose partial candidate counts, and preserve valid pins plus correctable criteria on form errors
+
+## Study curves
+
+- Load study curves only on explicit opening for two to four fully authorized members; check actual database JSON bytes before reading raw arrays, cap each request at 16 MiB and 100,000 paired samples, and reject over-budget selections without partial curves
+- Study curves preserve complete paired sample order, original indices, explicit units and unequal-tail counts; supplied equivalents remain authoritative, eligible calculated equivalents are labeled, and missing or conflicting sources remain explicit
+- Separate curve panels use their own labeled scales; optional overlay requires the same selected quantity/component and recognized equal units on both axes, uses shared scales, and never converts units, aligns samples, fits material properties or infers causality
+- Link curve focus to the record pin and settings column, preserve native selectors/source links and signed candidate/curve state, and keep uploaded JSON, object permissions and original exports unchanged
+
+## Parameter maps and detailed inspection
+
+- Parameter maps use explicit global temperature and discretization count, exact Decimal coordinates and separate supplied temperature units; never parse display labels, convert units, infer physical equivalence or flatten multi-phase grain counts
+- Keep maps at eight values per axis, with native cell/whole-row member filtering, exact accessible counts, explicit excluded states and empty-window guidance; retain pins across cells/pages and signed map controls across source navigation and mutations
+- Prepare all accessible map summaries using the shared request budget before showing counts; warm maps read scalar caches only, and incomplete/error maps hide the member browser instead of presenting an empty selection
+- Detailed parameter inspection requires explicit inspect=1 in Compare, complete current access/membership, collection and ordered object locks, and a 16-MiB actual JSON byte precheck; temporary inspection rechecks its entire session-bound membership
+- Compare supplied model parameters and units, loading fields/steps and top-level units by recorded phase/condition/array position, preserving exact scalar types, numeric text, arbitrary field names and source paths; never align phases by names or guess parameter/unit associations
+- Bound deep inspection to 300 rows, 6,000 visited nodes, depth 30, 32 entries per array and 512 display characters; expose all limits, keep missing/ambiguous/truncated content incomplete, and retain complete source links
+- Detailed inspection supports native and immediate enhanced All / Differences / Incomplete filters and field-path search; keep overall counts and limits, exact stable field focus, visible group headers and fixed field/reference columns across desktop scrolling
+
+## Saved analyses and study verification
+
+- SavedStudyAnalysis stores a private collection's ordered two-to-four-record view state, title, notes, source digests and revision; it never stores raw JSON or grants access, and temporary selections must first be saved as a collection
+- Bound each collection to 100 analyses with 12 per list page, titles to 120 characters on one line, notes to 5,000 characters and validated scalar state to 16 KiB; retain map, candidate, detailed-filter, graph-page and curve open/presentation state
+- Analysis create/update/delete use POST, CSRF, signed collection scope, collection locks and current member access after ordered object locks; updates/deletes require matching revisions, with 409 retaining submitted text and valid selection
+- Source digest checks enforce 16 MiB of actual stored JSON before database hashing; opening rechecks the complete saved selection and reports accessible source changes without replacing the baseline or revealing inaccessible record IDs/titles
+- Keep save controls compact and collapsed; preserve entered text after invalid or unconfirmed saves, never retry mutations automatically, protect actual unsaved name/notes on navigation, and keep deletion independent of source records
+- Enhanced view state refreshes signed navigation through the owner/session-bound read endpoint; preserve current state in forms and lazily created source links, reject invalid/repeated controls, bound tokens consistently for Unicode searches, and never let stale asynchronous responses replace newer state
+- Keep quick comparison labels explicit about model names and loading type/mode; deep difference previews show actual typed values and recorded source positions, without causal claims
+- Verify the study workspace and existing collection/manual relationship flows in real Chromium at desktop widths, including native forms, long content, empty collections and four-record tables
