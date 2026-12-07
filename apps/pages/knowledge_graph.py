@@ -9,7 +9,7 @@ from django.views.decorators.http import require_GET
 from apps.dyn_api.metadata_compat import metadata_view
 from .detail_relationships import build_relationship_graph
 from .research_collections import accessible_objects
-from .views import _extract_plot_variables
+from .views import _graph_plot_variables
 
 
 @login_required
@@ -19,8 +19,8 @@ def object_knowledge_graph(request, pk):
     obj = get_object_or_404(accessible_objects(request.user).only("data"), pk=pk)
     sample_sources = {}
     metadata = metadata_view(obj.data, sample_sources=sample_sources)
-    variables = _extract_plot_variables(metadata, units=metadata.get("units", {}))
-    graph = build_relationship_graph(metadata, variables)
+    variables = _graph_plot_variables(metadata)
+    graph = build_relationship_graph(metadata, variables, original=obj.data)
     supplied = {var["field_parts"]: var["values"] for var in variables if not var.get("calculated")}
     calculated = {var["key"]: var["values"] for var in variables if var.get("calculated")}
 
@@ -34,6 +34,8 @@ def object_knowledge_graph(request, pk):
             entity["fieldPath"] = node["field_path"]
         if node["details"]:
             entity["displayAttributes"] = node["details"]
+        if node["kind"] == "snapshot":
+            entity["snapshotIndex"] = node["snapshot_index"]
         if node["kind"] == "series":
             if node["calculated"]:
                 samples = calculated[node["series_key"]]

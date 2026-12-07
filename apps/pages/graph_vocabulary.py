@@ -29,6 +29,8 @@ NODE_TYPES = {
     "loading": NodeType("LoadingCondition", "Loading condition", "One recorded set of mechanical boundary conditions."),
     "output": NodeType("ResultGroup", "Output", "A stress, total strain or plastic strain group in this object."),
     "series": NodeType("ResultSeries", "Result series", "One ordered sequence of mechanical values."),
+    "geometry_origin": NodeType("GeometryOrigin", "Geometry origin", "Recorded details of how the simulation geometry was generated."),
+    "snapshot": NodeType("MicrostructureSnapshot", "Microstructure snapshot", "One entry in the data object's ordered microstructure array."),
 }
 
 RELATIONS = {
@@ -43,6 +45,8 @@ RELATIONS = {
     "containsResults": Relation("Contains results", "record", "output", "Identifies a mechanical result group with one or more available series."),
     "hasSuppliedSeries": Relation("Has supplied series", "output", "series", "Identifies a series whose ordered values come from the uploaded result group."),
     "hasCalculatedSeries": Relation("Has calculated series", "output", "series", "Identifies an equivalent series calculated by the platform from components of this result group."),
+    "hasGeometryOrigin": Relation("Has geometry origin", "record", "geometry_origin", "Identifies provenance supplied in this object's geometry origin field."),
+    "hasMicrostructureSnapshot": Relation("Has microstructure snapshot", "record", "snapshot", "Identifies a microstructure snapshot recorded within this data object."),
 }
 
 ATTRIBUTES = {
@@ -52,4 +56,5 @@ ATTRIBUTES = {
     "samples": "The ordered sample values of one result series.",
     "sampleCount": "The number of values in the complete series.",
     "unit": "The unit recorded for this series.",
+    "snapshotIndex": "Zero-based position of a snapshot in the supplied microstructure array.",
 }

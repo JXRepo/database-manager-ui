@@ -19,7 +19,7 @@ from .detail_relationships import build_relationship_graph
 from .collection_predicates import COLLECTION_PREDICATES
 from .graph_vocabulary import ATTRIBUTES, DCMI, NODE_TYPES, RELATIONS
 from .research_collections import accessible_objects
-from .views import _assistant_text, _build_mechanical_bc_items, _extract_plot_variables, _split_keyword_terms
+from .views import _assistant_text, _build_mechanical_bc_items, _graph_plot_variables, _split_keyword_terms
 
 
 def _object_option(obj):
@@ -124,7 +124,7 @@ def graph_view(request):
     if obj is not None:
         metadata = metadata_view(obj.data)
         graph = build_relationship_graph(
-            metadata, _extract_plot_variables(metadata, units=metadata.get("units", {})), view=view,
+            metadata, _graph_plot_variables(metadata), view=view, original=obj.data,
         )
         has_loading = any(node["kind"] == "loading" for node in graph["nodes"])
         graph["has_loading_details"] = has_loading and any(

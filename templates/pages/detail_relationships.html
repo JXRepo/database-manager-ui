@@ -136,6 +136,7 @@
           {% if node.graph_url %}<a class="graph-source-link" href="{{ node.graph_url }}">View object graph</a>{% endif %}
           {% elif data_object %}
           <a class="graph-source-link" href="{{ graph_detail_url }}{% if node.kind == 'output' or node.kind == 'series' %}#data-curves{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}#data-loading{% else %}#data-metadata{% endif %}">{% if node.kind == 'output' or node.kind == 'series' %}View curves and download data{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}View loading details{% else %}View data details{% endif %}</a>
+          {% if node.kind == 'snapshot' %}<a class="graph-source-link" href="{% url 'json_data_export' data_object.pk %}">Download original JSON</a>{% endif %}
           {% endif %}
         </section>
       {% endfor %}
@@ -149,7 +150,7 @@
   {% endif %}
   {% if data_object and not relationship_graph.is_collection %}
     <div class="graph-model-tools">
-      <a class="graph-semantic-download" href="{% url 'object_knowledge_graph' data_object.pk %}">Knowledge graph (JSON-LD)</a>
+      <a class="graph-semantic-download" href="{% url 'object_knowledge_graph' data_object.pk %}">Object graph (JSON-LD)</a>
       <details id="graph-field-mapping">
         <summary>Field mapping</summary>
         <p>Fields use MiMeDat compatibility names and zero-based positions. Each row represents one node. <a href="{% url 'graph_vocabulary' %}">View vocabulary and definitions</a></p>

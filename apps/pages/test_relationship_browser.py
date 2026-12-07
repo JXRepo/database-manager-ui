@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from .models import AccountProfile, JSONData
 from .test_plot_browser import PlotLiveServerThread
+from .upload_test_data import valid_upload_object
 
 
 @override_settings(DEBUG=True, ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
@@ -82,7 +83,23 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
             data = json.loads(path.read_text())
             record = JSONData.objects.get(owner=viewer, data__identifier=data["identifier"])
             examples.append({"name": path.stem, "url": f"{reverse('graph')}?object={record.pk}"})
-        for index in range(max(0, 105 - len(examples))):
+        snapshot = {
+            "microstructure_state_id": "S_1234abcd", "time_point": 0,
+            "grid": {"status": "undeformed", "grid_size": [1, 1, 1], "grid_spacing": [1, 1, 1]},
+            "voxels": [{"voxel_id": 1, "phase_id": 0, "centroid_coordinates": [0.5, 0.5, 0.5],
+                        "voxel_index": [1, 1, 1], "orientation": [0.123456789, 0, 0]}],
+        }
+        workflow = valid_upload_object(
+            identifier="browser-snapshots", title="Geometry and microstructure states",
+            origin={"software": "Geometry generator", "software_version": "2.7"},
+            microstructure=[snapshot, snapshot],
+        )
+        workflow["units"]["Time"] = "ms"
+        fixture = SimpleUploadedFile("snapshots.json", json.dumps(workflow).encode(), "application/json")
+        self.client.post(reverse("upload_json"), {"file": fixture})
+        workflow_record = JSONData.objects.get(owner=viewer, data__identifier=workflow["identifier"])
+        self.assertEqual(workflow_record.data["microstructure"], workflow["microstructure"])
+        for index in range(max(0, 104 - len(examples))):
             JSONData.objects.create(owner=viewer, data={
                 "title": f"Reference simulation {index}", "identifier": f"reference-{index}",
             })
@@ -90,6 +107,7 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
                  "long": f"{reverse('graph')}?object={long_record.pk}",
                  "empty": f"{reverse('graph')}?object={empty.pk}",
                  "large": f"{reverse('graph')}?object={large_record.pk}",
+                 "snapshots": f"{reverse('graph')}?object={workflow_record.pk}",
                  "detail": reverse("json_data_detail", args=[sample.pk]),
                  "examples": examples,
                  "picker": reverse("graph") + "?choose=1"}

@@ -33,7 +33,8 @@
 
 ## Single-object graphs
 
-- Use the graph vocabulary for node types, edge directions, definitions and source fields. Keep record-local identities even when two labels match. Each supplied or calculated result series is one node with ordered samples as attributes. The page shows a bounded preview and the permission-checked JSON-LD download includes complete samples.
+- Use the graph vocabulary to map each object's recorded workflow metadata to node types, directed predicates and attributes. Identify project terms and adopted standard terms. Keep record-local identities even when two labels match. Each supplied or calculated result series is one node with ordered samples as attributes. The page shows a bounded preview and the permission-checked **Object graph (JSON-LD)** download includes complete samples.
+- Map supplied geometry-generation metadata under `origin` separately from simulation software. Represent supplied `microstructure` snapshots in array order with their own field paths. Keep full grain and voxel arrays available in the original JSON and restrict state relationships to explicitly recorded evidence.
 
 - Graph selection and direct URLs enforce the same owner, public and explicit share permissions as details; reject malformed or repeated object selections without falling back to another record
 - Keep the standalone object chooser at graph/?choose=1 as one searchable list with direct record links and 25 objects per page; avoid duplicate selection cards or an oversized welcome panel, search title and identifier with the shared whole word matcher, and retain the current graph while browsing choices

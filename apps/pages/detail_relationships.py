@@ -3,6 +3,7 @@ Describe one data object's supplied metadata as an explorable relationship graph
 """
 
 import json
+import math
 from hashlib import sha256
 from itertools import islice
 
@@ -284,7 +285,107 @@ def _add_series_node(nodes, parent, variable, unit):
                 field_parts=() if calculated else parts, input_paths=variable.get("input_paths", []))
 
 
-def build_relationship_graph(metadata, plot_variables, view="compact"):
+def _recorded_snapshot_field(parent, name):
+    """Read the first matching source field in compatibility-view order, before numeric conversion"""
+    parent = unwrap_single_value(parent)
+    if isinstance(parent, dict):
+        expected = field_name(name)
+        return next((value for key, value in parent.items() if field_name(key) == expected), None)
+    return None
+
+
+def _finite_number(value):
+    """Recognize finite JSON numbers, retaining arbitrary-size integers"""
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _snapshot_unit(units, name):
+    """Read an unambiguous unit explicitly recorded for a snapshot quantity"""
+    if not isinstance(units, dict):
+        return ""
+    values = [unwrap_single_value(unit) for key, unit in units.items() if field_name(key) == field_name(name)]
+    if values and isinstance(values[0], str) and all(unit == values[0] for unit in values):
+        return values[0].strip()
+    return ""
+
+
+def _snapshot_details(snapshot, original, time_unit, length_unit):
+    """Summarize one supplied snapshot without copying its spatial records"""
+    details = []
+    state_id = snapshot.get("microstructure_state_id")
+    if isinstance(state_id, str) and state_id.strip():
+        details.append({"label": "State ID", "value": state_id})
+    time_point = snapshot.get("time_point")
+    if _finite_number(time_point) and time_point >= 0:
+        recorded = unwrap_single_value(_recorded_snapshot_field(original, "time_point"))
+        details.append({"label": "Time point", "value": _summary(time_point if recorded is None else recorded)})
+        if time_unit:
+            details.append({"label": "Time unit", "value": time_unit})
+
+    grid = snapshot.get("grid")
+    if isinstance(grid, dict):
+        if grid.get("status") in ("undeformed", "deformed"):
+            details.append({"label": "Grid status", "value": grid["status"]})
+        original_grid = _recorded_snapshot_field(original, "grid")
+        grid_lengths = []
+        for field, label in (("grid_size", "Grid size"), ("grid_spacing", "Grid spacing")):
+            values = grid.get(field)
+            if (isinstance(values, list) and len(values) == 3
+                    and all(_finite_number(value) and value > 0 for value in values)):
+                recorded = _recorded_snapshot_field(original_grid, field)
+                if isinstance(recorded, list) and len(recorded) == 3:
+                    values = [unwrap_single_value(value) for value in recorded]
+                grid_lengths.append({"label": label, "value": _summary(values)})
+        details.extend(grid_lengths)
+        if grid_lengths and length_unit:
+            details.append({"label": "Length unit", "value": length_unit})
+
+    for field, label in (("grains", "Grain entries"), ("voxels", "Voxel entries")):
+        entries = snapshot.get(field)
+        if isinstance(entries, list) and all(isinstance(entry, dict) for entry in entries):
+            details.append({"label": label, "value": str(len(entries))})
+    return details
+
+
+def _add_spatial_context(nodes, root, metadata, original):
+    """Attach the recorded geometry origin and each supplied microstructure snapshot"""
+    origin = metadata.get("origin")
+    if isinstance(origin, dict):
+        fields = (
+            ("software", "Software"), ("software_version", "Software version"),
+            ("system", "System"), ("system_version", "System version"),
+            ("input_path", "Input path"), ("results_path", "Results path"),
+        )
+        details = []
+        for field, label in fields:
+            value = origin.get(field)
+            if (isinstance(value, str) and value.strip()) or _finite_number(value) or (
+                    isinstance(value, list) and value and all(isinstance(item, str) for item in value)):
+                details.append({"label": label, "value": _summary(value)})
+        if details:
+            software = origin.get("software")
+            label = software.strip() if isinstance(software, str) and software.strip() else "Geometry origin"
+            _add_node(nodes, "geometry_origin", label, root["id"], "hasGeometryOrigin", details,
+                      key="geometry-origin", field_path="origin")
+
+    snapshots = metadata.get("microstructure")
+    if not isinstance(snapshots, list) or not snapshots:
+        return
+    sources = _recorded_snapshot_field(original, "microstructure")
+    if not isinstance(sources, list) or len(sources) != len(snapshots):
+        sources = snapshots
+    time_unit = _snapshot_unit(metadata.get("units"), "Time")
+    length_unit = _snapshot_unit(metadata.get("units"), "Length")
+    for index, snapshot in enumerate(snapshots):
+        if not isinstance(snapshot, dict) or not snapshot:
+            continue
+        details = _snapshot_details(snapshot, sources[index], time_unit, length_unit)
+        node = _add_node(nodes, "snapshot", f"Snapshot {index + 1}", root["id"], "hasMicrostructureSnapshot",
+                         details, key=f"snapshot-{index}", field_path=f"microstructure[{index}]")
+        node["snapshot_index"] = index
+
+
+def build_relationship_graph(metadata, plot_variables, view="compact", *, original=None):
     """
     Build a read only graph from the detail page's existing compatibility view
 
@@ -299,6 +400,8 @@ def build_relationship_graph(metadata, plot_variables, view="compact"):
         Supplied and calculated series already prepared by the detail page.
     view : str, optional
         Initial compact or detailed card presentation.
+    original : dict, optional
+        Stored record used to retain the supplied precision of snapshot quantities.
 
     Returns
     -------
@@ -450,4 +553,5 @@ def build_relationship_graph(metadata, plot_variables, view="compact"):
     # Append series after existing nodes so old numeric bookmarks keep their targets.
     for parent, variable, unit in series_nodes:
         _add_series_node(nodes, parent, variable, unit)
+    _add_spatial_context(nodes, root, metadata, original)
     return _layout(nodes, view)

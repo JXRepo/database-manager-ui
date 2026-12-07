@@ -793,15 +793,24 @@ cleared. **Download relationships (JSON)** exports a separate versioned document
 with accessible endpoint IDs, supplied identifiers/titles and display labels.
 Typed links also include the selected term's URI in `predicate`.
 **Typed relationships (JSON-LD)** exports the owner's standard assertions with
-the same object addresses used in individual knowledge graph downloads.
+the same object addresses used in each **Object graph (JSON-LD)** download.
 Original-object JSON downloads remain unchanged. Graph SVG/PNG downloads retain
 manual arrow styling and omit editing handles.
 
 Individual objects have a **Graph** tab on their detail page. Existing
 `/graph/?object=...` links still open the standalone object workspace, and
-`/graph/?choose=1` opens its chooser. This graph shows supplied creators,
-software, phases, constitutive models, loading conditions and available
-mechanical outputs, with node details beside the canvas.
+`/graph/?choose=1` opens its chooser. The object graph maps selected workflow
+metadata from one record. It shows creators, simulation software, phases,
+constitutive models, loading conditions and available mechanical outputs.
+When the record includes `origin`, its node describes how the geometry was
+generated. The top-level `software` field identifies the tool used to run
+the simulation.
+
+Each recorded `microstructure` snapshot has its own node in the supplied
+order. Use the inspector for snapshot metadata and the original JSON for
+the full grain and voxel arrays. To document a known relationship between two
+objects, the collection owner can add a directed assertion.
+
 Object links from a collection retain a **Back to ...** link across Details,
 the Graph tab, the standalone workspace and copied node links. It restores the
 collection's grouping, group page, object page, Compact/Detailed presentation,
@@ -868,9 +877,11 @@ scientific dependencies, or require an ontology service or graph database.
 
 ### Explore a strain series and relate two objects
 
-The vocabulary at `/graph/vocabulary/` defines each node type and the
-direction and endpoints of each predicate. The vocabulary page also provides
-the project terms as RDF Schema in JSON-LD. Within an object, the inspector
+The vocabulary at `/graph/vocabulary/` defines the node types and predicates
+used in the mapping. It identifies project terms and terms adopted from Dublin
+Core, and provides the project definitions as RDF Schema in JSON-LD. Integration
+with external materials ontologies and automated modeling workflows remains
+future work. Within an object, the inspector
 links each relationship to its definition. An explicit `job` entry forms a
 job node with its supplied attributes, including `user` when present.
 
@@ -882,7 +893,7 @@ job node with its supplied attributes, including `user` when present.
    definitions across this record.
 3. Select **Total strain** and follow **strain_11** in its outgoing connections.
    This node represents one supplied series with 51 samples and recorded unit
-   `1`. Its sample values retain their original order. **Knowledge graph
+   `1`. Its sample values retain their original order. **Object graph
    (JSON-LD)** exports the full ordered series with its node type and relationships.
 4. For a cross-object example, select two documented versions of a dataset in
    **My Data**, open the selection in **Graph** and save a collection. In **Add

@@ -12,6 +12,7 @@ from .required_schema import SCHEMA_DIRECTORY, SCHEMA_REFERENCES, field_path, is
 
 
 NUMBER_TEXT = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
+MECHANICAL_RESULT_GROUPS = ("stress", "total_strain", "plastic_strain")
 FIELD_NAME_ALIASES = {
     "cpuspecifications": "processorspecifications",
     "cpuspecification": "processorspecifications",
@@ -387,7 +388,7 @@ def _recognized(value, shape, path, conflicts, sample_sources=None):
         return result
     if isinstance(value, list) and shape["items"]:
         if shape["items"]["numeric"]:
-            if sample_sources is not None:
+            if sample_sources is not None and path and path[0] in MECHANICAL_RESULT_GROUPS:
                 sample_sources.setdefault(path, value)
             if all(type(child) in (int, float) for child in value):
                 return value
@@ -419,7 +420,7 @@ def metadata_view(data, conflicts=None, *, sample_sources=None):
     conflicts : list, optional
         Receives conflicting aliases for upload feedback.
     sample_sources : dict, optional
-        Receives references to supplied numeric arrays before compatibility conversions.
+        Receives original numeric arrays from the mechanical result groups for graph export.
 
     Returns
     -------

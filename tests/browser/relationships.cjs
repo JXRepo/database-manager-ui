@@ -401,7 +401,7 @@ const {join} = require('node:path');
     await evaluate(`document.querySelector('.graph-workspace').scrollIntoView({block: 'center', behavior: 'instant'})`);
     await screenshot('steel-strain-series', true);
     const exportedSeries = await evaluate(`(async () => {
-      const link = [...document.querySelectorAll('a')].find(item => item.textContent.trim() === 'Knowledge graph (JSON-LD)');
+      const link = [...document.querySelectorAll('a')].find(item => item.textContent.trim() === 'Object graph (JSON-LD)');
       const response = await fetch(link.href);
       if (!response.ok) throw new Error('Graph export failed: ' + response.status);
       const graph = await response.json();
@@ -416,6 +416,39 @@ const {join} = require('node:path');
     assert.equal(exportedSeries.count, expectedStrain.length);
     assert.deepEqual(exportedSeries.samples, expectedStrain.map(value => value === 0 ? 0 : value),
       'JSON-LD keeps the complete series in recorded order');
+
+    await navigate(cases.snapshots);
+    await click('[data-node="relationship-software"]');
+    assert.match(await evaluate(`document.querySelector('${activePanel}').textContent`), /Solver/);
+    await click('[data-node="relationship-geometry-origin"]');
+    assert.match(await evaluate(`document.querySelector('${activePanel}').textContent`), /Geometry generator.*2\.7/s);
+    for (const index of [0, 1]) {
+      await click(`[data-node="relationship-snapshot-${index}"]`);
+      const snapshotText = await evaluate(`document.querySelector('${activePanel}').innerText`);
+      assert.ok(snapshotText.includes(`microstructure[${index}]`));
+      assert.match(snapshotText, /S_1234abcd/);
+      assert.match(snapshotText, /Time point\s+0\b/);
+      assert.match(snapshotText, /\bms\b/);
+      assert.equal(await evaluate(`document.querySelectorAll('.relationship-edge[data-source="relationship-snapshot-${index}"]').length`), 0);
+    }
+    await evaluate(`document.querySelector('.graph-workspace').scrollIntoView({block: 'center', behavior: 'instant'})`);
+    await screenshot('microstructure-snapshot', true);
+    const snapshotExport = await evaluate(`(async () => {
+      const graph = await (await fetch(document.querySelector('.graph-semantic-download').href)).json();
+      const originalLink = [...document.querySelectorAll('${activePanel} a')].find(link => link.textContent.trim() === 'Download original JSON');
+      const response = await fetch(originalLink.href);
+      if (!response.ok) throw new Error('Original JSON download failed: ' + response.status);
+      const original = await response.json();
+      return {graph, original};
+    })()`);
+    const snapshots = snapshotExport.graph['@graph'].filter(node => node['@type'] === 'MicrostructureSnapshot');
+    assert.deepEqual(snapshots.map(node => node.snapshotIndex), [0, 1]);
+    assert.notEqual(snapshots[0]['@id'], snapshots[1]['@id']);
+    const record = snapshotExport.graph['@graph'].find(node => node['@type'] === 'dcmitype:Dataset');
+    assert.deepEqual(record.hasMicrostructureSnapshot, snapshots.map(node => ({'@id': node['@id']})));
+    assert.equal(JSON.stringify(snapshotExport.graph).includes('0.123456789'), false);
+    assert.deepEqual(snapshotExport.original.microstructure.map(item => item.voxels[0].orientation[0]),
+      [0.123456789, 0.123456789]);
 
     await click('.pc-sidebar a[href="/graph/"]');
     await until(`location.pathname === '/graph/' && location.search === '' && document.readyState === 'complete'`);

@@ -5,7 +5,7 @@ from django.test import SimpleTestCase
 from apps.dyn_api.metadata_compat import metadata_view
 
 from .detail_relationships import build_relationship_graph
-from .views import _extract_plot_variables
+from .views import _extract_plot_variables, _graph_plot_variables
 
 
 class GraphSeriesTests(SimpleTestCase):
@@ -15,6 +15,18 @@ class GraphSeriesTests(SimpleTestCase):
         metadata = metadata_view(data)
         variables = _extract_plot_variables(metadata, units=metadata.get("units", {}))
         return build_relationship_graph(metadata, variables)
+
+    def test_graph_scans_only_mechanical_result_groups_for_series(self):
+        samples = ["0.000", "2.50"]
+        sources = {}
+        metadata = metadata_view({
+            "Stress": {"Stress 11": samples},
+            "microstructure": [{"voxels": [{"centroid_coordinates": [0, 0, 0], "strain_local": [3, 5]}]}],
+        }, sample_sources=sources)
+        self.assertEqual(sources, {("stress", "stress_11"): samples})
+        self.assertEqual([var["key"] for var in _graph_plot_variables(metadata)], ["stress.stress_11"])
+        self.assertIn("microstructure[0].voxels[0].strain_local",
+                      [var["key"] for var in _extract_plot_variables(metadata)])
 
     def test_strain_without_stress_has_bounded_ordered_attributes_and_recorded_unit(self):
         samples = [0, 0.0000023, 0.125, -0.5, 0] + list(range(5000, 9000))

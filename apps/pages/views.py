@@ -27,7 +27,7 @@ from .models import *
 from .forms import AccountSettingsForm, ORCIDAccountSetupForm, SignUpForm, JSONUploadForm
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from apps.dyn_api.helpers import validate_json
-from apps.dyn_api.metadata_compat import field_name, field_value, metadata_view, set_field_value
+from apps.dyn_api.metadata_compat import MECHANICAL_RESULT_GROUPS, field_name, field_value, metadata_view, set_field_value
 from numbers import Number
 
 from .rate_limits import consume_rate_limit, get_client_identifier
@@ -3902,6 +3902,12 @@ def _extract_plot_variables(data, prefix="", units=None, field_parts=()):
     return variables
 
 
+def _graph_plot_variables(metadata):
+    """Read mechanical result series without scanning snapshot grain and voxel fields"""
+    results = {group: metadata[group] for group in MECHANICAL_RESULT_GROUPS if group in metadata}
+    return _extract_plot_variables(results, units=metadata.get("units", {}))
+
+
 def _format_plot_variable_label(path):
     """
     Format a plot variable label with the parent group and field name
@@ -4492,7 +4498,10 @@ def json_data_detail_view(request, pk):
 
     display_rows = _group_detail_rows(detail_rows)
     metadata = metadata_view(obj.data)
-    plot_variables = _extract_plot_variables(metadata, units=metadata.get("units", {}))
+    if detail_tab == "graph":
+        plot_variables = _graph_plot_variables(metadata)
+    else:
+        plot_variables = _extract_plot_variables(metadata, units=metadata.get("units", {}))
     mechanical_bc_items = _build_mechanical_bc_items(metadata)
     is_owner = obj.owner_id == request.user.id
 
@@ -4540,7 +4549,7 @@ def json_data_detail_view(request, pk):
     if context["detail_tab"] == "graph":
         from .detail_relationships import build_relationship_graph
 
-        graph = build_relationship_graph(metadata, plot_variables, view=view)
+        graph = build_relationship_graph(metadata, plot_variables, view=view, original=obj.data)
         graph["has_loading_details"] = any(item["is_defined"] for item in mechanical_bc_items)
         context["relationship_graph"] = graph
         context["graph_compact_url"] = with_graph_context(
