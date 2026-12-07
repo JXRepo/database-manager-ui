@@ -21,6 +21,8 @@
 
 ## Manual relationships
 
+- Owners may explicitly select a Dublin Core predicate for a directed assertion. Retain free-text annotations and legacy data, and apply both endpoints' current access to every export. Typed JSON-LD uses the same object identifiers as single-object JSON-LD.
+
 - Saved private collections support explicitly user-entered directed relationships between currently accessible members; keep these annotations in CollectionRelationship, distinguish them with Manual labels and dashed arrows, and never modify uploaded JSON
 - Manual relationship saves and deletes require POST, CSRF, collection ownership, current access and membership for both old and new endpoints, a collection transaction lock, and matching revisions for existing links; stale writes return 409 without overwriting
 - Sharing changes lock the affected object and deletion locks the affected collection or ordered data objects before collecting cascades; recheck accessible membership with a fresh query after waiting for object locks
@@ -30,6 +32,8 @@
 - Support drag, click/keyboard and native forms for manual links; failed or unconfirmed saves retain input without automatic retries, and exports distinguish original object JSON from the versioned manual-relationship document
 
 ## Single-object graphs
+
+- Use the graph vocabulary for node types, edge directions, definitions and source fields. Keep record-local identities even when two labels match. Each supplied or calculated result series is one node with ordered samples as attributes. The page shows a bounded preview and the permission-checked JSON-LD download includes complete samples.
 
 - Graph selection and direct URLs enforce the same owner, public and explicit share permissions as details; reject malformed or repeated object selections without falling back to another record
 - Keep the standalone object chooser at graph/?choose=1 as one searchable list with direct record links and 25 objects per page; avoid duplicate selection cards or an oversized welcome panel, search title and identifier with the shared whole word matcher, and retain the current graph while browsing choices

@@ -71,15 +71,15 @@ const {join} = require('node:path');
     async function click(selector) {
       const point = await evaluate(`(() => {
         const element = document.querySelector(${JSON.stringify(selector)});
-        element.scrollIntoView({block: 'center', inline: 'center'});
+        element.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
         const box = element.getBoundingClientRect();
         return {x: box.left + box.width / 2, y: box.top + box.height / 2};
       })()`);
       await command('Input.dispatchMouseEvent', {type: 'mousePressed', button: 'left', clickCount: 1, ...point});
       await command('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', clickCount: 1, ...point});
     }
-    async function screenshot(name) {
-      await evaluate(`window.scrollTo(0, 0)`);
+    async function screenshot(name, keepPosition = false) {
+      if (!keepPosition) await evaluate(`window.scrollTo({top: 0, behavior: 'instant'})`);
       const capture = await command('Page.captureScreenshot', {format: 'png'});
       writeFileSync(join(artifacts, `${name}.png`), Buffer.from(capture.data, 'base64'));
     }
@@ -183,8 +183,21 @@ const {join} = require('node:path');
       await screenshot(`long-labels-${width}`);
       await click('[data-graph-view="detailed"]');
       await layout(`detailed-long-${width}`);
+      await click('#graph-field-mapping > summary');
+      await layout(`long-field-mapping-${width}`);
+      await evaluate(`document.querySelector('#graph-field-mapping a[href="#relationship-phase-11-info"]').focus()`);
+      await command('Input.dispatchKeyEvent', {type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+      await command('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+      assert.equal(await evaluate(`document.querySelector('.relationship-node[aria-current="true"]').dataset.node`),
+        'relationship-phase-11');
+      await until(`(() => {
+        const box = document.querySelector('.relationship-info-item:not([hidden]) h6').getBoundingClientRect();
+        return box.top >= 0 && box.top < innerHeight;
+      })()`);
       await navigate(cases.empty);
       assert.match(await evaluate(`document.querySelector('.relationship-empty').innerText`), /No related metadata/);
+      await click('#graph-field-mapping > summary');
+      assert.equal(await evaluate(`document.querySelectorAll('#graph-field-mapping tbody tr').length`), 1);
       await layout(`empty-${width}`);
       await screenshot(`empty-${width}`);
     }
@@ -357,6 +370,53 @@ const {join} = require('node:path');
       await screenshot(`example-${example.name}`);
     }
 
+    const steel = cases.examples.find(example => example.name === '02_edge_compression_steel');
+    const steelFile = join(__dirname, '../../example_json_files/boundary_condition_examples_20261008',
+      steel.name + '.json');
+    const expectedStrain = JSON.parse(readFileSync(steelFile, 'utf8')).total_strain.strain_11;
+    await navigate(steel.url);
+    await click('#graph-field-mapping > summary');
+    assert.match(await evaluate(`document.querySelector('#graph-field-mapping').innerText`), /strain_11/);
+    await evaluate(`document.querySelector('#graph-field-mapping').scrollIntoView({block: 'end', behavior: 'instant'})`);
+    await screenshot('steel-field-mapping', true);
+    await click('[data-node="relationship-loading-0"]');
+    const activePanel = '.relationship-info-item:not([hidden])';
+    assert.match(await evaluate(`document.querySelector('${activePanel} .graph-node-mapping').textContent`), /mechanical_BC/);
+    await click('[data-node="relationship-total_strain"]');
+    const seriesId = 'relationship-series-total_strain-strain_11';
+    await click(`${activePanel} .graph-connections a[href="#${seriesId}-info"]`);
+    assert.equal(await evaluate(selectedId), seriesId);
+    const seriesText = await evaluate(`document.querySelector('${activePanel}').textContent`);
+    assert.match(seriesText, /Has supplied series/);
+    assert.match(seriesText, /total_strain.*strain_11/s);
+    const attributes = await evaluate(`Object.fromEntries(Array.from(
+      document.querySelectorAll('${activePanel} dl > div'), row => [
+        row.querySelector('dt').textContent, row.querySelector('dd').textContent,
+      ]))`);
+    assert.equal(attributes.Samples, String(expectedStrain.length));
+    assert.equal(attributes.Origin, 'Supplied');
+    assert.equal(attributes['Recorded unit'], '1');
+    assert.equal(await evaluate(`document.querySelectorAll('.relationship-edge[data-source="${seriesId}"]').length`), 0,
+      'Numeric samples are attributes of their series');
+    await evaluate(`document.querySelector('.graph-workspace').scrollIntoView({block: 'center', behavior: 'instant'})`);
+    await screenshot('steel-strain-series', true);
+    const exportedSeries = await evaluate(`(async () => {
+      const link = [...document.querySelectorAll('a')].find(item => item.textContent.trim() === 'Knowledge graph (JSON-LD)');
+      const response = await fetch(link.href);
+      if (!response.ok) throw new Error('Graph export failed: ' + response.status);
+      const graph = await response.json();
+      const series = graph['@graph'].find(node => node['@id'].endsWith('${seriesId}'));
+      return {
+        type: response.headers.get('Content-Type'), container: graph['@context'].samples['@container'],
+        samples: series.samples, count: series.sampleCount,
+      };
+    })()`);
+    assert.match(exportedSeries.type, /application\/ld\+json/);
+    assert.equal(exportedSeries.container, '@list');
+    assert.equal(exportedSeries.count, expectedStrain.length);
+    assert.deepEqual(exportedSeries.samples, expectedStrain.map(value => value === 0 ? 0 : value),
+      'JSON-LD keeps the complete series in recorded order');
+
     await click('.pc-sidebar a[href="/graph/"]');
     await until(`location.pathname === '/graph/' && location.search === '' && document.readyState === 'complete'`);
     assert.equal(await evaluate(`!!document.querySelector('#detail-relationships')`), false);
@@ -420,7 +480,7 @@ const {join} = require('node:path');
     await layout('native-detailed');
     await screenshot('without-javascript');
     assert.deepEqual(exceptions, []);
-    console.log(`Graph workspace browser checks passed: 109-record direct picker, 3 desktop widths, compact/detailed cards and exports, ${cases.examples.length} local JSON examples, view/node continuity through history/chooser/search/share, relationship labels, parameters, keyboard selection, curve/loading links, fit/zoom/drag/focus, actual complete SVG/PNG downloads, 12 and 80 phases, bounded large PNG, long names, empty states, escaped HTML and native forms/views/links without JavaScript.`);
+    console.log(`Graph workspace browser checks passed: 109-record direct picker, 3 desktop widths, compact/detailed cards and exports, ${cases.examples.length} uploaded JSON examples, field mapping, ordered strain samples in JSON-LD, view/node continuity through history/chooser/search/share, relationship labels, parameters, keyboard selection, curve/loading links, fit/zoom/drag/focus, actual complete SVG/PNG downloads, 12 and 80 phases, bounded large PNG, long names, empty states, escaped HTML and native forms/views/links without JavaScript.`);
     console.log(`Screenshots: ${artifacts}`);
   } finally {
     socket?.close();

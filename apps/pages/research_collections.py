@@ -295,7 +295,7 @@ def _workspace_response(request, *, collection=None, token="", form=None, error=
             from .collection_relationships import accessible_relationships
 
             manual_rows = list(accessible_relationships(request.user, collection).values(
-                "id", "source_id", "target_id", "label", "revision",
+                "id", "source_id", "target_id", "label", "predicate", "revision",
             ))
         summary_budget = SummaryPreparationBudget()
         graph_options = {"manual_relationships": manual_rows, "summary_budget": summary_budget}

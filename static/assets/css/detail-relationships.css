@@ -140,3 +140,15 @@
 .relationship-info dt { color: #68778d; font-weight: 500; margin-bottom: 3px; }
 .relationship-info dd { color: #354665; margin: 0; white-space: pre-wrap; }
 .relationship-empty { min-height: 160px; display: flex; align-items: center; justify-content: center; color: #68778d; padding: 24px; margin: 0; }
+
+.graph-attribute-heading { color: #526580; font-size: 13px; margin: 0 0 10px; }
+.graph-node-mapping { margin-top: 16px; padding-top: 10px; border-top: 1px solid #e3e9f1; font-size: 12px; }
+.graph-node-mapping a { display: inline-block; margin: 5px 0; }
+.graph-model-tools { padding: 10px 16px; border-top: 1px solid #e3e9f1; font-size: 13px; }
+.graph-semantic-download { float: right; margin-left: 1rem; }
+#graph-field-mapping > summary { width: fit-content; font-weight: 600; cursor: pointer; }
+#graph-field-mapping p { clear: both; margin: 12px 0; }
+.graph-mapping-table { max-height: 24rem; overflow: auto; }
+.graph-mapping-table table { table-layout: fixed; margin: 0; }
+.graph-mapping-table th, .graph-mapping-table td { white-space: normal; overflow-wrap: anywhere; }
+.graph-mapping-table small { display: block; color: #68778d; }

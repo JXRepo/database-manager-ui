@@ -1,0 +1,24 @@
+{% extends "layouts/base.html" %}
+{% block title %}Graph vocabulary{% endblock %}
+{% block content %}
+<main class="pc-container"><div class="pc-content">
+  <h1 class="h4">Graph vocabulary</h1>
+  <p>Data objects share this mapping. Project terms describe entries in the <a href="https://github.com/Ronakshoghi/MiMeDat/blob/3093b6de3b24fccab6f6b2d2013bcdb170e90a32/microstructure_sensitive_mechanical_metadata_schema.json">MiMeDat schema</a> and explicit job metadata. Terms prefixed with <code>dcterms</code> or <code>dcmitype</code> use <a href="{{ dcmi }}">Dublin Core</a>.</p>
+  <p><a href="?format=jsonld">Project vocabulary (RDF Schema in JSON-LD)</a></p>
+  <section class="card p-3"><h2 class="h5">Node types</h2>
+    <dl>{% for type in node_types %}<dt id="{{ type.term }}">{{ type.label }} <code>{{ type.term }}</code></dt><dd>{{ type.definition }}</dd>{% endfor %}</dl>
+  </section>
+  <section class="card p-3"><h2 class="h5">Relationships within an object</h2>
+    <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Predicate</th><th>From</th><th>To</th><th>Meaning</th></tr></thead><tbody>
+      {% for item in relations %}<tr id="{{ item.term }}"><th>{{ item.label }}<br><code>{{ item.term }}</code></th><td>{{ item.source }}</td><td>{{ item.target }}</td><td>{{ item.definition }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+  <section class="card p-3"><h2 class="h5">Node attributes</h2>
+    <dl>{% for key, definition in attributes.items %}<dt id="{{ key }}"><code>{{ key }}</code></dt><dd>{{ definition }}</dd>{% endfor %}</dl>
+  </section>
+  <section class="card p-3"><h2 class="h5">Relationships between objects</h2>
+    <p>A collection owner can assert a directed relationship between two member objects.</p>
+    <dl>{% for uri, item in collection_terms.items %}<dt><a href="{{ uri }}">{{ item.term }}</a></dt><dd>{{ item.definition }}</dd>{% endfor %}</dl>
+  </section>
+</div></main>
+{% endblock %}

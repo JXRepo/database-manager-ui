@@ -7,6 +7,7 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -73,8 +74,13 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
         })
         examples = []
         example_directory = settings.BASE_DIR / "example_json_files/boundary_condition_examples_20261008"
-        for path in sorted(example_directory.glob("*.json")):
-            record = JSONData.objects.create(owner=viewer, data=json.loads(path.read_text()))
+        example_paths = sorted(example_directory.glob("*.json"))
+        self.client.force_login(viewer)
+        uploaded = [SimpleUploadedFile(path.name, path.read_bytes(), "application/json") for path in example_paths]
+        self.client.post(reverse("upload_json"), {"file": uploaded})
+        for path in example_paths:
+            data = json.loads(path.read_text())
+            record = JSONData.objects.get(owner=viewer, data__identifier=data["identifier"])
             examples.append({"name": path.stem, "url": f"{reverse('graph')}?object={record.pk}"})
         for index in range(max(0, 105 - len(examples))):
             JSONData.objects.create(owner=viewer, data={
@@ -87,7 +93,6 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
                  "detail": reverse("json_data_detail", args=[sample.pk]),
                  "examples": examples,
                  "picker": reverse("graph") + "?choose=1"}
-        self.client.force_login(viewer)
         environment = dict(os.environ, RELATIONSHIP_BASE_URL=self.live_server_url,
                            RELATIONSHIP_SESSION=self.client.cookies[settings.SESSION_COOKIE_NAME].value,
                            RELATIONSHIP_COOKIE_NAME=settings.SESSION_COOKIE_NAME,

@@ -335,7 +335,7 @@ def _sharing_entry(value):
     return value
 
 
-def _recognized(value, shape, path, conflicts):
+def _recognized(value, shape, path, conflicts, sample_sources=None):
     """
     Build a recognized view while retaining unknown fields and source containers
 
@@ -349,6 +349,8 @@ def _recognized(value, shape, path, conflicts):
         Canonical path used for conflict feedback.
     conflicts : list
         Receives pairs of disagreeing original field paths.
+    sample_sources : dict or None, optional
+        Records original numeric arrays by canonical path for lossless series export.
 
     Returns
     -------
@@ -367,7 +369,7 @@ def _recognized(value, shape, path, conflicts):
         for key, child in value.items():
             name = matched_field_name(key, shape["fields"])
             child_shape = shape["properties"].get(name)
-            recognized = _recognized(child, child_shape, path + (name,), conflicts) if child_shape else child
+            recognized = _recognized(child, child_shape, path + (name,), conflicts, sample_sources) if child_shape else child
             if child_shape and name in DESCRIPTIVE_FIELDS:
                 descriptions.setdefault(name, []).append(recognized)
                 result.setdefault(name, recognized)
@@ -384,9 +386,12 @@ def _recognized(value, shape, path, conflicts):
             result[name] = _descriptive_values(values, shape["properties"][name]["single_value"])
         return result
     if isinstance(value, list) and shape["items"]:
-        if shape["items"]["numeric"] and all(type(child) in (int, float) for child in value):
-            return value
-        result = [_recognized(child, shape["items"], path + (index,), conflicts)
+        if shape["items"]["numeric"]:
+            if sample_sources is not None:
+                sample_sources.setdefault(path, value)
+            if all(type(child) in (int, float) for child in value):
+                return value
+        result = [_recognized(child, shape["items"], path + (index,), conflicts, sample_sources)
                   for index, child in enumerate(value)]
         return value if all(first is second for first, second in zip(value, result)) else result
     if isinstance(value, str):
@@ -403,7 +408,7 @@ def _recognized(value, shape, path, conflicts):
     return value
 
 
-def metadata_view(data, conflicts=None):
+def metadata_view(data, conflicts=None, *, sample_sources=None):
     """
     Recognize schema fields and numeric text without modifying stored metadata
 
@@ -413,6 +418,8 @@ def metadata_view(data, conflicts=None):
         Raw data object.
     conflicts : list, optional
         Receives conflicting aliases for upload feedback.
+    sample_sources : dict, optional
+        Receives references to supplied numeric arrays before compatibility conversions.
 
     Returns
     -------
@@ -421,4 +428,4 @@ def metadata_view(data, conflicts=None):
     """
     if not isinstance(data, dict):
         return {}
-    return _recognized(data, _metadata_shape(), (), conflicts if conflicts is not None else [])
+    return _recognized(data, _metadata_shape(), (), conflicts if conflicts is not None else [], sample_sources)

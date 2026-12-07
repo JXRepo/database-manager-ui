@@ -761,7 +761,11 @@ are not part of this release.
 Saved collections support **Manual relationships** between their accessible
 data objects. Choose **Draw connection**, drag a purple connection point to
 another object, enter a name such as “uses output from”, and choose **Save
-relationship**. Clicking or pressing Enter on the source and destination also
+relationship**. You can also select a Dublin Core relationship type. **References**,
+**Is part of**, **Is version of** and **Requires** describe the relationship from
+the first selected object to the second. The selected term supplies a default
+label. Entering a custom label alone saves a free-text annotation. Clicking or
+pressing Enter on the source and destination also
 works. **Add relationship** provides From / Relationship / To controls for all
 accessible members, including objects on different pages. Save temporary
 selections as collections before editing their relationships.
@@ -786,7 +790,10 @@ Annotations belong to the private collection and never change uploaded JSON.
 Removing a member deletes its incident annotations, while revoking data access
 hides affected annotations until access returns or unavailable members are
 cleared. **Download relationships (JSON)** exports a separate versioned document
-with accessible endpoint IDs, supplied identifiers/titles and user-entered labels.
+with accessible endpoint IDs, supplied identifiers/titles and display labels.
+Typed links also include the selected term's URI in `predicate`.
+**Typed relationships (JSON-LD)** exports the owner's standard assertions with
+the same object addresses used in individual knowledge graph downloads.
 Original-object JSON downloads remain unchanged. Graph SVG/PNG downloads retain
 manual arrow styling and omit editing handles.
 
@@ -858,6 +865,31 @@ malformed or repeated object selections are
 rejected. The graph summarizes metadata and availability, not scientific
 comparability or validation results. It does not modify uploaded JSON, infer
 scientific dependencies, or require an ontology service or graph database.
+
+### Explore a strain series and relate two objects
+
+The vocabulary at `/graph/vocabulary/` defines each node type and the
+direction and endpoints of each predicate. The vocabulary page also provides
+the project terms as RDF Schema in JSON-LD. Within an object, the inspector
+links each relationship to its definition. An explicit `job` entry forms a
+job node with its supplied attributes, including `user` when present.
+
+1. Open `02-Edge-Force-Steel` in **My Data** and choose its **Graph** tab.
+   If you need a sample, upload the [synthetic steel example](example_json_files/boundary_condition_examples_20261008/02_edge_compression_steel.json).
+2. Select the **force · static** loading condition. The inspector shows its
+   recorded fields and the meaning of its connection to the data object.
+   Expand the field mapping to compare source fields, node types and relationship
+   definitions across this record.
+3. Select **Total strain** and follow **strain_11** in its outgoing connections.
+   This node represents one supplied series with 51 samples and recorded unit
+   `1`. Its sample values retain their original order. **Knowledge graph
+   (JSON-LD)** exports the full ordered series with its node type and relationships.
+4. For a cross-object example, select two documented versions of a dataset in
+   **My Data**, open the selection in **Graph** and save a collection. In **Add
+   relationship**, choose the revision as **From**, **Is version of** as the type
+   and the earlier dataset as **To**. Save and open **Download relationships
+   (JSON)** to see the two endpoints and the `dcterms:isVersionOf` URI. Each
+   member's **Graph** tab opens its own internal structure.
 
 ## Data Object Details
 
@@ -1652,7 +1684,9 @@ checks for the deployed website. Automated tests do not replace those checks.
 1. Keep upload, validation, search, detail, access control, sharing, and export stable.
 2. Add only light microstructure visualization first, using a shared example object.
 3. Keep MimDat Studio as a workflow/local tool unless a small maintainable viewer is extracted.
-4. Treat ontology, knowledge graph, LLM assistant, and agent features as later enhancements.
+4. Build on the object graph mapping and explicit collection predicates as the
+   team agrees on additional ontology terms. Broader ontology integration, LLM
+   assistant enhancements and agent features remain future work.
 
 ## Licenses
 

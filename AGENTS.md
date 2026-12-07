@@ -1,6 +1,6 @@
 # Repository instructions
 
-This Django application uses Django templates and Bootstrap to upload, validate, search, share and export FAIR materials simulation data. Prioritize the core workflow, detail pages and access control. Knowledge graph, ontology, LLM assistant and agent enhancements are future work.
+This Django application uses Django templates and Bootstrap to upload, validate, search, share and export FAIR materials simulation data. Prioritize the core workflow, detail pages and access control. Broader ontology integration, LLM assistant and agent enhancements are future work.
 
 ## Start here
 

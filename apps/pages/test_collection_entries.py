@@ -28,7 +28,7 @@ class CollectionEntryTests(TestCase):
                 "creator": "Recorded researcher",
                 "software": "DAMASK",
                 "phase": [{"phase_name": "Copper"}],
-                "stress": {"stress_11": [0, 123456789.123456]},
+                "stress": {"stress_11": [0, 1, 2, 3, 4, 123456789.123456]},
             },
         )
 
@@ -92,6 +92,7 @@ class CollectionEntryTests(TestCase):
         self.assertContains(response, f'href="{url}" class="nav-link"')
         self.assertContains(response, 'id="detail-open-graph"')
         self.assertNotContains(response, 'id="plot-variables-data"')
+        self.assertContains(response, "[0, 1, 2, 3, 4] (first 5 of 6)")
         self.assertNotContains(response, "123456789.123456")
         self.assertNotContains(response, "mechanical-bc-viewer.js")
         self.assertNotContains(response, "cdn.jsdelivr.net/npm/chart.js")

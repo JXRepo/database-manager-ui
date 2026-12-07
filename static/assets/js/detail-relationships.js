@@ -228,6 +228,9 @@
     event.preventDefault();
     select(node);
     node.focus({preventScroll: true});
+    if (link.closest('#graph-field-mapping')) {
+      graph.querySelector('.graph-workspace').scrollIntoView({block: 'nearest'});
+    }
   });
   const restore = () => {
     const requestedViews = new URL(location.href).searchParams.getAll('view');

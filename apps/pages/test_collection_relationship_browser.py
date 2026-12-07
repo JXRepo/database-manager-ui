@@ -73,6 +73,8 @@ class CollectionRelationshipBrowserTests(StaticLiveServerTestCase):
             "parallel_ids": [link.pk for link in parallel_links],
             "first": records[0].pk, "second": records[1].pk,
             "third": records[2].pk, "distant": records[-1].pk,
+            "first_detail": reverse("json_data_detail", args=[records[0].pk]),
+            "distant_detail": reverse("json_data_detail", args=[records[-1].pk]),
             "hidden": hidden.pk,
         }
         environment = dict(
@@ -89,7 +91,9 @@ class CollectionRelationshipBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(dict(JSONData.objects.values_list("pk", "data")), original_data)
         native = CollectionRelationship.objects.get(collection=small, label="Native recorded relationship")
         self.assertEqual((native.source_id, native.target_id), (records[0].pk, records[1].pk))
-        across_pages = CollectionRelationship.objects.get(collection=large, label="Related across member pages")
+        self.assertEqual(native.predicate, "http://purl.org/dc/terms/references")
+        across_pages = CollectionRelationship.objects.get(collection=large, label="Part of parent dataset")
         self.assertEqual((across_pages.source_id, across_pages.target_id), (records[-1].pk, records[0].pk))
+        self.assertEqual(across_pages.predicate, "http://purl.org/dc/terms/isPartOf")
         self.assertEqual(CollectionRelationship.objects.count(), 15)
         print(result.stdout)

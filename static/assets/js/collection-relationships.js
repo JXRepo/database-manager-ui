@@ -26,6 +26,13 @@
   const manualEdges = Array.from(svg?.querySelectorAll('.relationship-edge[data-manual-id]') || []);
   const rows = JSON.parse(document.getElementById('manual-relationship-data').textContent) || [];
   const relationships = new Map(rows.map(row => [String(row.id), row]));
+  const predicate = form.elements.predicate;
+  const updateNameInput = () => {
+    form.elements.label.required = !predicate.value;
+    form.elements.label.placeholder = predicate.value ? predicate.selectedOptions[0].text : 'e.g. uses output from';
+  };
+  predicate.addEventListener('change', updateNameInput);
+  updateNameInput();
   let drawing = false;
   let source = null;
   let pointer = null;
@@ -82,7 +89,8 @@
     if (pending) return;
     setDrawing(false);
     clearErrors();
-    for (const name of ['relationship_id', 'revision', 'source', 'target', 'label']) form.elements[name].value = '';
+    for (const name of ['relationship_id', 'revision', 'source', 'target', 'label', 'predicate']) form.elements[name].value = '';
+    updateNameInput();
     heading.textContent = 'Add relationship';
     reload.href = panel.dataset.membersUrl;
     removeConfirm.hidden = true;
@@ -97,7 +105,9 @@
     form.elements.revision.value = row.revision;
     form.elements.source.value = row.source_id;
     form.elements.target.value = row.target_id;
-    form.elements.label.value = row.label;
+    form.elements.label.value = row.custom_label;
+    predicate.value = row.predicate;
+    updateNameInput();
     heading.textContent = 'Edit relationship';
     removeConfirm.hidden = false;
     removeConfirm.open = false;
@@ -119,7 +129,7 @@
     form.elements.source.value = source;
     form.elements.target.value = id;
     setDrawing(false);
-    graphAnnounce('Connection selected. Enter its relationship name and save.');
+    graphAnnounce('Connection selected. Enter a name or choose a relationship type, then save.');
     openEditor('label');
   };
 

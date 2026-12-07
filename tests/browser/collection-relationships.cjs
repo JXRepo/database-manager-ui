@@ -114,6 +114,15 @@ const {join} = require('node:path');
       return evaluate(`fetch(document.querySelector('#manual-relationship-export').href)
         .then(response => response.json())`);
     }
+    async function typedGraph() {
+      return evaluate(`(async () => {
+        const link = [...document.querySelectorAll('#manual-relationships a')]
+          .find(item => item.textContent.trim() === 'Typed relationships (JSON-LD)');
+        const response = await fetch(link.href);
+        if (!response.ok) throw new Error('Typed graph export failed: ' + response.status);
+        return response.json();
+      })()`);
+    }
     async function screenshot(name) {
       const capture = await command('Page.captureScreenshot', {format:'png'});
       writeFileSync(join(artifacts, `${name}.png`), Buffer.from(capture.data, 'base64'));
@@ -153,9 +162,9 @@ const {join} = require('node:path');
       await until(`document.querySelector('#manual-relationship-source').value === '${source}'
         && document.querySelector('#manual-relationship-target').value === '${target}'`);
     }
-    async function waitSaved(label) {
+    async function waitSaved(label, customLabel = label) {
       await until(`document.readyState === 'complete' && !!new URL(location.href).searchParams.get('edge')
-        && document.querySelector('#manual-relationship-form [name="label"]')?.value === ${JSON.stringify(label)}
+        && document.querySelector('#manual-relationship-form [name="label"]')?.value === ${JSON.stringify(customLabel)}
         && document.querySelector('.relationship-edge[data-manual-id] title')?.textContent.includes(${JSON.stringify(label)})`);
       return Number(await evaluate(`new URL(location.href).searchParams.get('edge')`));
     }
@@ -190,6 +199,9 @@ const {join} = require('node:path');
     assert.equal(exported.relationships[0].label, label);
     assert.equal(exported.relationships[0].source.id, cases.first);
     assert.equal(exported.relationships[0].target.id, cases.second);
+    assert.equal(Object.hasOwn(exported.relationships[0], 'predicate'), false,
+      'Typing a free-form name never selects a vocabulary term');
+    assert.deepEqual((await typedGraph())['@graph'], []);
     await navigate(cases.small + '?links=members&edge=' + relationId);
     assert.equal((await formValues()).label, label, 'A reload retains the saved relation');
     for (const width of [1280,1440,1920]) await layout(width);
@@ -300,13 +312,35 @@ const {join} = require('node:path');
     await click('#graph-add-relationship');
     await fill('source',cases.distant);
     await fill('target',cases.first);
-    await fill('label','Related across member pages');
+    const references = 'http://purl.org/dc/terms/references';
+    const isPartOf = 'http://purl.org/dc/terms/isPartOf';
+    await fill('predicate', references);
     await click('#manual-relationship-save');
-    await waitSaved('Related across member pages');
+    const typedId = await waitSaved('References', '');
     for (const endpoint of [cases.first,cases.distant]) {
       assert.equal(await evaluate(`!!document.querySelector('.relationship-node[data-object-pk="${endpoint}"]')`),true);
     }
-    assert.equal((await relationships()).relationships.length,1);
+    const typed = (await relationships()).relationships;
+    assert.equal(typed.length, 1);
+    assert.equal(typed[0].predicate, references);
+    assert.equal(typed[0].source.id, cases.distant);
+    assert.equal(typed[0].target.id, cases.first);
+    await navigate(cases.large + '?links=members&edge=' + typedId);
+    assert.equal((await formValues()).predicate, references);
+    assert.equal((await formValues()).label, '', 'A default label follows selection of a different standard term');
+    assert.match(await evaluate(`document.querySelector('.relationship-edge[data-manual-id] title').textContent`), /dcterms:references/);
+    await fill('predicate', isPartOf);
+    await fill('label', 'Part of parent dataset');
+    await click('#manual-relationship-save');
+    await waitSaved('Part of parent dataset');
+    assert.equal((await relationships()).relationships[0].predicate, isPartOf);
+    const graph = await typedGraph();
+    assert.equal(graph['@id'], new URL(cases.large, base).href);
+    assert.equal(graph['@context'].dcterms, 'http://purl.org/dc/terms/');
+    assert.deepEqual(graph['@graph'], [{
+      '@id': new URL(cases.distant_detail, base).href,
+      'dcterms:isPartOf': [{'@id': new URL(cases.first_detail, base).href}],
+    }]);
     await screenshot('relationship-across-pages');
 
     await navigate(cases.parallel + '?links=members');
@@ -353,14 +387,18 @@ const {join} = require('node:path');
     assert.equal((await formValues()).label,'Native recorded relationship', 'Native errors retain the entered name');
     assert.equal((await formValues()).source,String(cases.first));
     await fill('target',cases.second);
+    await fill('predicate', references);
     await click('#manual-relationship-save');
     await until(`document.readyState === 'complete' && !!new URL(location.href).searchParams.get('edge')
       && document.body.textContent.includes('Native recorded relationship')`);
-    assert.equal((await relationships()).relationships.length,1,'Native form submissions persist without JavaScript');
+    const native = (await relationships()).relationships;
+    assert.equal(native.length, 1, 'Native form submissions persist without JavaScript');
+    assert.equal(native[0].predicate, references);
+    assert.equal(native[0].label, 'Native recorded relationship');
     await evaluate(`document.querySelector('#manual-relationships').scrollIntoView({block:'center',behavior:'instant'})`);
     await screenshot('native-relationship-form');
     assert.deepEqual(exceptions,[], 'The workflow must not produce JavaScript errors');
-    console.log('Manual relationship browser checks passed: drag, persistence, editing, stale updates, network errors, Escape discard, delete, exports, 13 overlapping hit areas in both views, keyboard selection, cross-page and native forms; desktop widths 1280/1440/1920');
+    console.log('Manual relationship browser checks passed: drag, free-text annotations, selected DCMI predicates, persistence, editing, stale updates, network errors, Escape discard, delete, exports, 13 overlapping hit areas in both views, keyboard selection, cross-page and native forms; desktop widths 1280/1440/1920');
   } catch (error) {
     if (command) {
       try {

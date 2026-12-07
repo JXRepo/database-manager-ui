@@ -3845,12 +3845,14 @@ def _extract_equivalent_plot_variables(data, units):
             continue
         variable = _build_plot_variable(f"{group_name}.{key}", key, calculate(arrays), units)
         variable["calculated"] = True
+        variable["field_parts"] = (group_name, key)
+        variable["input_paths"] = [f"{group_name}.{prefix}_{component}" for component in arrays]
         variables.append(variable)
 
     return variables
 
 
-def _extract_plot_variables(data, prefix="", units=None):
+def _extract_plot_variables(data, prefix="", units=None, field_parts=()):
     """
     Recursively extract plot-ready numeric arrays for mechanical variables
 
@@ -3865,6 +3867,8 @@ def _extract_plot_variables(data, prefix="", units=None):
         Original path of the subtree.
     units : object, optional
         Uploaded unit metadata for the plotted values.
+    field_parts : tuple, optional
+        Compatibility-view keys and list indices leading to the subtree.
 
     Returns
     -------
@@ -3876,17 +3880,21 @@ def _extract_plot_variables(data, prefix="", units=None):
     if isinstance(data, dict):
         for key, value in data.items():
             full_key = f"{prefix}.{key}" if prefix else key
+            parts = (*field_parts, key)
 
             is_plot_field = key.startswith(PLOT_FIELD_PREFIXES) or key in EQUIVALENT_PLOT_FIELDS
-            if _is_numeric_list(value) and is_plot_field:
-                variables.append(_build_plot_variable(full_key, key, value, units))
-            else:
-                variables.extend(_extract_plot_variables(value, full_key, units))
+            if is_plot_field and _is_numeric_list(value):
+                variable = _build_plot_variable(full_key, key, value, units)
+                variable["field_parts"] = parts
+                variables.append(variable)
+            elif isinstance(value, (dict, list)):
+                variables.extend(_extract_plot_variables(value, full_key, units, parts))
 
     elif isinstance(data, list):
         for index, item in enumerate(data):
-            item_prefix = f"{prefix}[{index}]"
-            variables.extend(_extract_plot_variables(item, item_prefix, units))
+            if isinstance(item, (dict, list)):
+                item_prefix = f"{prefix}[{index}]"
+                variables.extend(_extract_plot_variables(item, item_prefix, units, (*field_parts, index)))
 
     if not prefix:
         variables.extend(_extract_equivalent_plot_variables(data, units))

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .collection_graph import CollectionSummaryPending, collection_summaries
 from .collection_navigation import read_mutation_navigation
+from .collection_predicates import COLLECTION_PREDICATES, DCMI_TERMS
 from .models import CollectionRelationship
 from .research_collections import _owned_collection, _validate_access, _workspace_response, accessible_objects
 
@@ -58,7 +59,11 @@ class RelationshipForm(forms.Form):
 
     source = forms.CharField(strip=False, widget=forms.Select(attrs={"class": "form-control form-control-sm"}))
     target = forms.CharField(strip=False, widget=forms.Select(attrs={"class": "form-control form-control-sm"}))
-    label = forms.CharField(max_length=120, widget=forms.TextInput(attrs={
+    predicate = forms.ChoiceField(required=False, choices=[
+        ("", "Custom relationship"),
+        *((uri, term["label"]) for uri, term in COLLECTION_PREDICATES.items()),
+    ], widget=forms.Select(attrs={"id": "manual-relationship-predicate", "class": "form-select form-select-sm"}))
+    label = forms.CharField(required=False, max_length=120, widget=forms.TextInput(attrs={
         "class": "form-control form-control-sm", "placeholder": "For example: compared with",
     }))
     relationship_id = forms.CharField(required=False, strip=False, widget=forms.HiddenInput)
@@ -105,6 +110,11 @@ class RelationshipForm(forms.Form):
             self.add_error(None, "Reload the relationship before editing it.")
         if cleaned.get("source") and cleaned.get("source") == cleaned.get("target"):
             self.add_error("target", "Choose a different data object for the target.")
+        if "label" in cleaned and not cleaned["label"] and "predicate" in cleaned:
+            if cleaned["predicate"]:
+                cleaned["label"] = COLLECTION_PREDICATES[cleaned["predicate"]]["label"]
+            else:
+                self.add_error("label", "Enter a relationship name or choose a standard relationship.")
         if any(ord(character) < 32 or 127 <= ord(character) <= 159 for character in cleaned.get("label", "")):
             self.add_error("label", "Use a single line of text for the relationship name.")
         return cleaned
@@ -226,7 +236,7 @@ def _saved_fields(relationship):
     """
     return {
         "id": relationship.pk, "source_id": relationship.source_id, "target_id": relationship.target_id,
-        "label": relationship.label, "revision": relationship.revision,
+        "label": relationship.label, "predicate": relationship.predicate, "revision": relationship.revision,
     }
 
 
@@ -278,13 +288,18 @@ def collection_relationship_save(request, pk):
             if relationship is not None and relationship.revision != fields["revision"]:
                 conflict = True
                 raise ValueError(STALE_RELATIONSHIP)
+            predicate = fields["predicate"]
+            if relationship is not None and "predicate" not in request.POST:
+                predicate = relationship.predicate
             duplicate = collection.relationships.filter(
-                source_id=fields["source"], target_id=fields["target"], label=fields["label"],
+                source_id=fields["source"], target_id=fields["target"], predicate=predicate,
             )
+            if not predicate:
+                duplicate = duplicate.filter(label=fields["label"])
             if relationship is not None:
                 duplicate = duplicate.exclude(pk=relationship.pk)
             if duplicate.exists():
-                form.add_error("label", "This relationship already exists between these objects.")
+                form.add_error("predicate" if predicate else "label", "This relationship already exists between these objects.")
                 raise ValueError("This relationship already exists. Edit its saved connection instead.")
             if relationship is None:
                 if collection.relationships.count() >= MAX_COLLECTION_RELATIONSHIPS:
@@ -294,6 +309,7 @@ def collection_relationship_save(request, pk):
                 relationship.revision += 1
             relationship.source_id = fields["source"]
             relationship.target_id = fields["target"]
+            relationship.predicate = predicate
             relationship.label = fields["label"]
             relationship.save()
             collection.save(update_fields=["updated_at"])
@@ -355,6 +371,7 @@ def collection_relationship_delete(request, pk, relationship_pk):
             _validate_members(request.user, collection, {relationship.source_id, relationship.target_id})
             form = RelationshipForm({
                 "source": relationship.source_id, "target": relationship.target_id, "label": relationship.label,
+                "predicate": relationship.predicate,
                 "relationship_id": relationship.pk, "revision": revision,
             })
             form.is_valid()
@@ -378,6 +395,28 @@ def collection_relationship_delete(request, pk, relationship_pk):
     return redirect(url)
 
 
+def _typed_relationship_export(request, collection, relationships):
+    """Download the owner's explicit standard predicates as a named JSON-LD graph"""
+    assertions = relationships.filter(predicate__in=COLLECTION_PREDICATES).order_by(
+        "source_id", "predicate", "target_id",
+    ).values_list("source_id", "predicate", "target_id")
+    subjects = {}
+    for source, predicate, target in assertions:
+        if source not in subjects:
+            subjects[source] = {"@id": request.build_absolute_uri(reverse("json_data_detail", args=[source]))}
+        term = COLLECTION_PREDICATES[predicate]["term"]
+        target_uri = request.build_absolute_uri(reverse("json_data_detail", args=[target]))
+        subjects[source].setdefault(term, []).append({"@id": target_uri})
+    response = JsonResponse({
+        "@context": {"dcterms": DCMI_TERMS},
+        "@id": request.build_absolute_uri(reverse("collection_detail", args=[collection.pk])),
+        "@graph": list(subjects.values()),
+    }, content_type="application/ld+json")
+    response["Content-Disposition"] = f'attachment; filename="collection-{collection.pk}-typed-relationships.jsonld"'
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @login_required
 @require_GET
 def collection_relationship_export(request, pk):
@@ -394,10 +433,13 @@ def collection_relationship_export(request, pk):
     Returns
     -------
     HttpResponse
-        A versioned relationship document or a bounded preparation response.
+        A versioned relationship document, a typed JSON-LD graph or a bounded preparation response.
     """
     collection = _owned_collection(request, pk)
-    relationships = list(accessible_relationships(request.user, collection))
+    relationships = accessible_relationships(request.user, collection)
+    if request.GET.getlist("format") == ["jsonld"]:
+        return _typed_relationship_export(request, collection, relationships)
+    relationships = list(relationships)
     endpoint_ids = set()
     for relationship in relationships:
         endpoint_ids.update((relationship.source_id, relationship.target_id))
@@ -421,6 +463,8 @@ def collection_relationship_export(request, pk):
             "id": relationship.pk, **endpoints, "label": relationship.label,
             "origin": "user", "revision": relationship.revision,
         })
+        if relationship.predicate:
+            rows[-1]["predicate"] = relationship.predicate
     response = JsonResponse({
         "format": "research-collection-relationships", "version": 1,
         "collection": {"id": collection.pk, "title": collection.title}, "relationships": rows,

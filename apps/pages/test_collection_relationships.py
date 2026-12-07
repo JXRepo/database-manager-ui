@@ -145,6 +145,42 @@ class CollectionRelationshipTests(TestCase):
         self.assertEqual(CollectionRelationship.objects.get().source_id, self.public.pk)
         self.assertEqual(CollectionRelationship.objects.get().target_id, self.shared.pk)
 
+    def test_explicit_predicates_survive_legacy_edits_and_export(self):
+        """Distinguish a standard assertion from a free annotation with the same wording"""
+        uri = "http://purl.org/dc/terms/references"
+        custom = self.link(label="References")
+        created = self.save(label="", predicate=uri)
+        self.assertEqual(created.status_code, 200)
+        saved = created.json()["relationship"]
+        self.assertEqual((saved["predicate"], saved["label"]), (uri, "References"))
+        self.assertEqual(self.save(label="Different caption", predicate=uri).status_code, 400)
+        edited = self.save(relationship_id=saved["id"], revision=1, label="Cites the baseline run")
+        self.assertEqual(edited.json()["relationship"]["predicate"], uri)
+        view = self.client.get(edited.json()["redirect_url"])
+        manual_edge = next(edge for edge in view.context["relationship_graph"]["edges"] if edge["manual_id"])
+        self.assertIn("dcterms:references", manual_edge["label"])
+        self.assertEqual(view.context["manual_editor"]["form"]["predicate"].value(), uri)
+        export = self.client.get(reverse("collection_relationship_export", args=[self.collection.pk]))
+        rows = {row["id"]: row for row in export.json()["relationships"]}
+        self.assertNotIn("predicate", rows[custom.pk])
+        self.assertEqual(rows[saved["id"]]["predicate"], uri)
+        removed = self.save(relationship_id=saved["id"], revision=2, label="Cites the baseline run", predicate="")
+        self.assertEqual(removed.json()["relationship"]["predicate"], "")
+
+    def test_standard_terms_require_explicit_valid_accessible_endpoints(self):
+        """Validate terms, direction and permissions through the collection form"""
+        uri = "http://purl.org/dc/terms/isPartOf"
+        for value in ("isPartOf", "http://purl.org/dc/terms/arbitrary", [uri, uri]):
+            with self.subTest(value=value):
+                self.assertEqual(self.save(predicate=value).status_code, 400)
+        self.assertEqual(self.save(predicate=uri, target=self.hidden.pk).status_code, 400)
+        self.assertFalse(CollectionRelationship.objects.exists())
+        self.assertEqual(self.save(predicate=uri, target=self.shared.pk).status_code, 200)
+        self.assertEqual(self.save(predicate=uri, source=self.shared.pk, target=self.source.pk).status_code, 200)
+        self.shared.shared_users.remove(self.owner)
+        export = self.client.get(reverse("collection_relationship_export", args=[self.collection.pk]))
+        self.assertEqual(export.json()["relationships"], [])
+
     def test_invalid_and_repeated_fields_never_create_a_partial_link(self):
         """
         Reject ambiguous form values, invalid IDs and unusable names
@@ -444,6 +480,47 @@ class CollectionRelationshipTests(TestCase):
         self.assertIn(self.source.data, payload)
         self.assertIn(self.target.data, payload)
         self.assertNotIn("Only in collection graph", json.dumps(payload))
+
+    def test_typed_graph_joins_object_graphs_and_filters_each_endpoint(self):
+        """Export directed assertions with the same object IRIs as each individual graph"""
+        terms = "http://purl.org/dc/terms/"
+        self.link(source=self.target, target=self.source, label="References")
+        for source, predicate, target in (
+            (self.source, "references", self.target), (self.source, "references", self.shared),
+            (self.source, "requires", self.target), (self.shared, "isPartOf", self.target),
+        ):
+            self.assertEqual(self.save(source=source.pk, target=target.pk, predicate=terms + predicate).status_code, 200)
+
+        def object_uri(obj):
+            exported = self.client.get(reverse("object_knowledge_graph", args=[obj.pk])).json()
+            return next(node["@id"] for node in exported["@graph"] if node["@type"] == "dcmitype:Dataset")
+
+        source_uri, target_uri, shared_uri = map(object_uri, (self.source, self.target, self.shared))
+        url = reverse("collection_relationship_export", args=[self.collection.pk]) + "?format=jsonld"
+        collection_url = reverse("collection_detail", args=[self.collection.pk])
+        self.assertContains(self.client.get(collection_url, {"panel": "explore"}), f'href="{url}"')
+        response = self.client.get(url)
+        self.assertEqual(response["Content-Type"], "application/ld+json")
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertIn("typed-relationships.jsonld", response["Content-Disposition"])
+        graph = response.json()
+        self.assertEqual(graph["@context"]["dcterms"], terms)
+        self.assertEqual(graph["@id"], f"http://testserver{collection_url}")
+        source, shared = graph["@graph"]
+        self.assertEqual(source, {
+            "@id": source_uri, "dcterms:references": [{"@id": target_uri}, {"@id": shared_uri}],
+            "dcterms:requires": [{"@id": target_uri}],
+        })
+        self.assertEqual(shared, {"@id": shared_uri, "dcterms:isPartOf": [{"@id": target_uri}]})
+        self.shared.shared_users.remove(self.owner)
+        remaining = self.client.get(url).json()["@graph"]
+        self.assertEqual(remaining, [{
+            "@id": source_uri, "dcterms:references": [{"@id": target_uri}], "dcterms:requires": [{"@id": target_uri}],
+        }])
+        self.collection.members.remove(self.target)
+        self.assertEqual(self.client.get(url).json()["@graph"], [])
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_native_forms_save_and_delete_with_ordinary_redirects(self):
         """

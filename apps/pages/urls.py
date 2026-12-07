@@ -5,7 +5,8 @@ from . import views
 from .auth_views import HomeLogoutView, RateLimitedLoginView
 from .credential_validation import validate_account_credentials
 from .getting_started import getting_started_view
-from .graph import graph_view
+from .graph import graph_view, graph_vocabulary
+from .knowledge_graph import object_knowledge_graph
 from . import research_collections
 from . import collection_relationships
 from . import study_comparison_views
@@ -86,6 +87,8 @@ urlpatterns = [
     path("assistant/ask/", fair_assistant_ask_view, name="fair_assistant_ask"),
     path("search/", search_view, name="search"),
     path("graph/", graph_view, name="graph"),
+    path("graph/vocabulary/", graph_vocabulary, name="graph_vocabulary"),
+    path("graph/objects/<int:pk>/graph.jsonld", object_knowledge_graph, name="object_knowledge_graph"),
     path("graph/collections/", research_collections.collection_index, name="collection_index"),
     path("graph/selection/", research_collections.selection_create, name="graph_selection_create"),
     path("graph/selection/<str:token>/", research_collections.selection_detail, name="selection_detail"),

@@ -228,6 +228,7 @@ class CollectionRelationship(models.Model):
     source = models.ForeignKey(JSONData, on_delete=models.CASCADE, related_name="outgoing_collection_relationships")
     target = models.ForeignKey(JSONData, on_delete=models.CASCADE, related_name="incoming_collection_relationships")
     label = models.CharField(max_length=120)
+    predicate = models.CharField(max_length=64, blank=True, default="")
     revision = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -236,7 +237,10 @@ class CollectionRelationship(models.Model):
         ordering = ("pk",)
         constraints = [
             models.CheckConstraint(condition=~models.Q(source=models.F("target")), name="collection_relationship_distinct_objects"),
-            models.UniqueConstraint(fields=("collection", "source", "target", "label"), name="collection_relationship_unique_link"),
+            models.UniqueConstraint(fields=("collection", "source", "target", "label"), condition=models.Q(predicate=""),
+                                    name="collection_relationship_unique_annotation"),
+            models.UniqueConstraint(fields=("collection", "source", "target", "predicate"), condition=~models.Q(predicate=""),
+                                    name="collection_relationship_unique_predicate"),
         ]
 
 

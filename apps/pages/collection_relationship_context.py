@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.urls import reverse
 
 from .collection_graph import _argument
+from .collection_predicates import COLLECTION_PREDICATES
 
 
 def relationship_editor_context(collection, context, params, form=None):
@@ -40,7 +41,10 @@ def relationship_editor_context(collection, context, params, form=None):
     rows = []
     for relation in context["manual_relationship_rows"]:
         row = dict(relation)
+        term = COLLECTION_PREDICATES.get(row.get("predicate"))
         row.update(
+            predicate_term=term,
+            custom_label="" if term and row["label"] == term["label"] else row["label"],
             source_title=by_id[row["source_id"]]["title"],
             target_title=by_id[row["target_id"]]["title"],
             edit_url=base_url + "?" + urlencode({**study_state, "panel": "explore", "links": "members", "edge": row["id"], "view": presentation}),
@@ -65,7 +69,8 @@ def relationship_editor_context(collection, context, params, form=None):
         if selected:
             initial = {
                 "relationship_id": selected["id"], "revision": selected["revision"],
-                "source": selected["source_id"], "target": selected["target_id"], "label": selected["label"],
+                "source": selected["source_id"], "target": selected["target_id"], "label": selected["custom_label"],
+                "predicate": selected.get("predicate", ""),
             }
         form = RelationshipForm(initial=initial, choices=choices)
     else:
@@ -90,6 +95,7 @@ def relationship_editor_context(collection, context, params, form=None):
         "total": len(rows), "visible_count": len(visible_ids),
         "visible_total": context["manual_visible_total"],
         "selected": selected, "form": form,
+        "predicate_terms": COLLECTION_PREDICATES,
         "editable_rows": [row for row in rows if row["id"] in editable_ids],
         "members_url": base_url + "?" + urlencode({**study_state, "panel": "explore", "links": "members", "view": presentation}),
         "reload_url": selected["edit_url"] if selected else base_url + "?links=members",

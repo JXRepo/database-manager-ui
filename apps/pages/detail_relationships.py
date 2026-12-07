@@ -3,10 +3,12 @@ Describe one data object's supplied metadata as an explorable relationship graph
 """
 
 import json
+from hashlib import sha256
 from itertools import islice
 
 from apps.dyn_api.metadata_compat import field_name, field_value, unwrap_single_value
 from apps.dyn_api.required_schema import is_empty
+from .graph_vocabulary import NODE_TYPES, RELATIONS
 
 
 def _text(value):
@@ -82,7 +84,7 @@ def _summary(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-def _add_node(nodes, kind, label, parent="", relation="", details=(), key=None):
+def _add_node(nodes, kind, label, parent="", relation="", details=(), key=None, field_path=""):
     """
     Append a node with a local identity and a complete accessible label
 
@@ -97,11 +99,13 @@ def _add_node(nodes, kind, label, parent="", relation="", details=(), key=None):
     parent : str, optional
         Local ID of the node that supplies this relationship.
     relation : str, optional
-        Human readable description of the outgoing relationship.
+        Predicate identifier from the graph vocabulary.
     details : sequence, optional
         Additional supplied metadata or output summaries.
     key : str, optional
         Stable field and entry identity for shareable links within the record.
+    field_path : str, optional
+        Source field in the metadata compatibility view.
 
     Returns
     -------
@@ -110,13 +114,11 @@ def _add_node(nodes, kind, label, parent="", relation="", details=(), key=None):
     """
     node = {
         "id": f"relationship-{key or kind}", "kind": kind, "label": label,
-        "parent": parent, "relation": relation, "details": list(details),
+        "parent": parent, "relation": RELATIONS[relation].label if relation else "", "details": list(details),
+        "predicate": relation, "relation_def": RELATIONS.get(relation),
+        "node_type": NODE_TYPES[kind], "field_path": field_path,
         "connections": [], "legacy_id": f"relationship-{len(nodes)}",
-        "category": {
-            "record": "Data object", "creator": "Creator", "software": "Software",
-            "phase": "Phase", "model": "Constitutive model", "output": "Output",
-            "loading": "Loading condition",
-        }[kind],
+        "category": NODE_TYPES[kind].label,
     }
     nodes.append(node)
     return node
@@ -149,7 +151,7 @@ def _geometry(nodes, detailed):
     for node in nodes[1:]:
         if node["kind"] in ("creator", "software"):
             left.append(node)
-        elif node["kind"] == "model":
+        elif node["parent"] != nodes[0]["id"]:
             children.setdefault(node["parent"], []).append(node)
         else:
             branches.append(node)
@@ -157,14 +159,14 @@ def _geometry(nodes, detailed):
     positions = {}
     cursor = 0
     for node in branches:
-        models = children.get(node["id"], [])
-        model_span = sum(heights[model["id"]] for model in models) + max(0, len(models) - 1) * gap
-        span = max(heights[node["id"]], model_span)
+        siblings = children.get(node["id"], [])
+        child_span = sum(heights[child["id"]] for child in siblings) + max(0, len(siblings) - 1) * gap
+        span = max(heights[node["id"]], child_span)
         positions[node["id"]] = {"x": 612, "y": cursor + (span - heights[node["id"]]) // 2}
-        model_cursor = cursor + (span - model_span) // 2
-        for model in models:
-            positions[model["id"]] = {"x": 908, "y": model_cursor}
-            model_cursor += heights[model["id"]] + gap
+        child_cursor = cursor + (span - child_span) // 2
+        for child in siblings:
+            positions[child["id"]] = {"x": 908, "y": child_cursor}
+            child_cursor += heights[child["id"]] + gap
         cursor += span + gap
 
     branch_span = max(0, cursor - gap)
@@ -226,6 +228,7 @@ def _layout(nodes, view):
         parent = by_id[node["parent"]]
         edges.append({
             "source": parent["id"], "target": node["id"],
+            "predicate": node["predicate"],
             "label": f'{parent["label"]} → {node["relation"]} → {node["label"]}',
             "path": layout["paths"][index],
         })
@@ -242,6 +245,43 @@ def _layout(nodes, view):
     return {"nodes": nodes, "edges": edges, "width": layout["width"], "height": layout["height"],
             "node_width": 232, "count": len(nodes) - 1, "categories": list(categories.values()),
             "layouts": layouts, "view": view}
+
+
+def _add_series_node(nodes, parent, variable, unit):
+    """Represent one result array as a dataset with ordered sample attributes"""
+    parts = variable["field_parts"]
+    field = variable["short_label"]
+    field_path = parts[0]
+    for part in parts[1:]:
+        if isinstance(part, str) and part.isidentifier():
+            field_path += f".{part}"
+        else:
+            field_path += f"[{json.dumps(part, ensure_ascii=False)}]"
+    if len(parts) == 2 and field.isascii() and field.replace("_", "").isalnum() and len(field) <= 80:
+        key = f"series-{parts[0]}-{field}"
+    else:
+        # Extra fields may contain punctuation, Unicode, or nested paths.
+        encoded_path = json.dumps(parts, ensure_ascii=True).encode("ascii")
+        key = f"series-path-{sha256(encoded_path).hexdigest()}"
+    calculated = bool(variable.get("calculated"))
+    values = variable["values"]
+    preview = json.dumps(values[:5], ensure_ascii=False)
+    if len(values) > 5:
+        preview = f"{preview} (first 5 of {len(values)})"
+    details = [
+        {"label": "Samples", "value": str(len(values))},
+        {"label": "Origin", "value": "Calculated" if calculated else "Supplied"},
+    ]
+    if unit:
+        details.append({"label": "Recorded unit", "value": unit})
+    details.append({"label": "Sample values", "value": preview})
+    node = _add_node(
+        nodes, "series", field, parent["id"],
+        "hasCalculatedSeries" if calculated else "hasSuppliedSeries", details, key=key,
+        field_path="" if calculated else field_path,
+    )
+    node.update(series_key=variable["key"], calculated=calculated, sample_count=len(values), recorded_unit=unit,
+                field_parts=() if calculated else parts, input_paths=variable.get("input_paths", []))
 
 
 def build_relationship_graph(metadata, plot_variables, view="compact"):
@@ -269,22 +309,34 @@ def build_relationship_graph(metadata, plot_variables, view="compact"):
     root = _add_node(
         nodes, "record", _text(metadata.get("title")) or _text(metadata.get("identifier")) or "Data object",
         details=_details(metadata, (("identifier", "Identifier"), ("date", "Date"),
-                                   ("description", "Description"), ("rights", "Rights"))),
+                                   ("description", "Description"), ("rights", "Rights"),
+                                   ("user", "User"))), field_path="$",
     )
-    for field, relation in (("creator", "Created by"), ("software", "Uses software")):
-        label = _text(metadata.get(field))
-        if label:
-            fields = (("software_version", "Recorded versions"),) if field == "software" else (
-                ("creator_affiliation", "Recorded affiliations"), ("creator_ORCID", "Recorded ORCIDs"),
-            )
-            _add_node(nodes, field, label, root["id"], relation, _details(metadata, fields))
+    extra_names = []
+    for field, relation in (("creator", "dcterms:creator"), ("software", "usesSoftware")):
+        value = metadata.get(field)
+        entries = value if isinstance(value, list) else [value]
+        named = [(index, name.strip()) for index, name in enumerate(entries) if isinstance(name, str) and name.strip()]
+        fields = (("software_version", "Recorded versions"),) if field == "software" else (
+            ("creator_affiliation", "Recorded affiliations"), ("creator_ORCID", "Recorded ORCIDs"),
+        )
+        details = _details(metadata, fields)
+        if len(named) != 1:
+            root["details"].extend(details)
+        for position, (index, label) in enumerate(named):
+            path = f"{field}[{index}]" if isinstance(value, list) else field
+            if position:
+                extra_names.append((field, label, relation, f"{field}-{index}", path))
+            else:
+                _add_node(nodes, field, label, root["id"], relation, details if len(named) == 1 else (), field_path=path)
 
     phases = metadata.get("phase", [])
     if not isinstance(phases, list):
         phases = [phases]
     for index, phase in enumerate(phases):
+        phase_path = f"phase[{index}]" if isinstance(metadata.get("phase"), list) else "phase"
         if isinstance(phase, str) and phase.strip():
-            _add_node(nodes, "phase", phase.strip(), root["id"], "Has phase", key=f"phase-{index}")
+            _add_node(nodes, "phase", phase.strip(), root["id"], "hasPhase", key=f"phase-{index}", field_path=phase_path)
             continue
         if not isinstance(phase, dict) or not phase:
             continue
@@ -293,9 +345,9 @@ def build_relationship_graph(metadata, plot_variables, view="compact"):
             if not label:
                 label = _text(field_value(phase, legacy))
         phase_node = _add_node(
-            nodes, "phase", label or f"Phase {index + 1}", root["id"], "Has phase",
+            nodes, "phase", label or f"Phase {index + 1}", root["id"], "hasPhase",
             _details(phase, (("phase_id", "Phase ID"), ("lattice_structure", "Lattice structure"),
-                             ("volume_fraction", "Volume fraction"))), key=f"phase-{index}",
+                             ("volume_fraction", "Volume fraction"))), key=f"phase-{index}", field_path=phase_path,
         )
         orientation = phase.get("orientation")
         if isinstance(orientation, dict):
@@ -335,23 +387,32 @@ def build_relationship_graph(metadata, plot_variables, view="compact"):
                                         f"{len(parameters) - 20} fields · View data details for all values"})
                 elif not is_empty(parameters):
                     details.append({"label": "Parameters", "value": _summary(parameters)})
-                _add_node(nodes, "model", label, phase_node["id"], f"Uses {family} model", details,
-                          key=f"phase-{index}-model-{model_index}-{family}")
+                model_path = f"{phase_path}.constitutive_model"
+                if isinstance(phase["constitutive_model"], list):
+                    model_path += f"[{model_index}]"
+                _add_node(nodes, "model", label, phase_node["id"], f"uses{family.title()}Model", details,
+                          key=f"phase-{index}-model-{model_index}-{family}", field_path=f"{model_path}.{family}_model_name")
 
+    series_nodes = []
+    units = metadata.get("units")
     for group, label in (("stress", "Stress"), ("total_strain", "Total strain"),
                          ("plastic_strain", "Plastic strain")):
-        series = []
-        for variable in plot_variables:
-            if not variable["key"].startswith(f"{group}."):
-                continue
+        series = [variable for variable in plot_variables if variable["field_parts"][0] == group]
+        if not series:
+            continue
+        output = _add_node(nodes, "output", label, root["id"], "containsResults", key=group,
+                           field_path=group)
+        for variable in series:
+            unit_field = "Stress" if variable["kind"] == "stress" else "Strain"
+            supplied_unit = units.get(unit_field) if isinstance(units, dict) else None
+            unit = _summary(supplied_unit) if not is_empty(supplied_unit) else ""
             count = len(variable["values"])
             summary = f"{count} sample{'s' if count != 1 else ''}"
-            if variable["unit"]:
-                summary += f" · {variable['unit']}"
+            if unit:
+                summary += f" · {unit}"
             summary += " · Calculated" if variable.get("calculated") else " · Supplied"
-            series.append({"label": variable["short_label"], "value": summary})
-        if series:
-            _add_node(nodes, "output", label, root["id"], "Contains results", series, key=group)
+            output["details"].append({"label": variable["short_label"], "value": summary})
+            series_nodes.append((output, variable, unit))
 
     conditions = metadata.get("mechanical_BC", [])
     if not isinstance(conditions, list):
@@ -368,6 +429,25 @@ def build_relationship_graph(metadata, plot_variables, view="compact"):
         loads = condition.get("applied_load")
         if not is_empty(loads):
             details.append({"label": "Load records", "value": str(len(loads) if isinstance(loads, list) else 1)})
+        condition_path = f"mechanical_BC[{index}]" if isinstance(metadata.get("mechanical_BC"), list) else "mechanical_BC"
         _add_node(nodes, "loading", label or f"Loading condition {index + 1}", root["id"],
-                  "Has loading condition", details, key=f"loading-{index}")
+                  "hasLoadingCondition", details, key=f"loading-{index}", field_path=condition_path)
+    for field, label, relation, key, path in extra_names:
+        _add_node(nodes, field, label, root["id"], relation, key=key, field_path=path)
+
+    jobs = metadata.get("job")
+    for index, job in enumerate(jobs if isinstance(jobs, list) else [jobs]):
+        if not isinstance(job, (dict, str)) or is_empty(job):
+            continue
+        path = f"job[{index}]" if isinstance(jobs, list) else "job"
+        details = []
+        if isinstance(job, dict):
+            label = _text(job.get("job_name")) or _text(job.get("name")) or f"Job {index + 1}"
+            details = [{"label": key, "value": _summary(value)} for key, value in job.items() if not is_empty(value)]
+        else:
+            label = job.strip()
+        _add_node(nodes, "job", label, root["id"], "hasJob", details, key=f"job-{index}", field_path=path)
+    # Append series after existing nodes so old numeric bookmarks keep their targets.
+    for parent, variable, unit in series_nodes:
+        _add_series_node(nodes, parent, variable, unit)
     return _layout(nodes, view)

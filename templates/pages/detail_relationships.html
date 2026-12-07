@@ -30,7 +30,10 @@
         <button type="button" id="graph-save-svg">{% if relationship_graph.is_collection %}Current graph page{% else %}Complete graph{% endif %} (SVG)</button>
         <button type="button" id="graph-save-png">{% if relationship_graph.is_collection %}Current graph page{% else %}Complete graph{% endif %} (PNG)</button>
         {% if graph_json_url %}<a href="{{ graph_json_url }}">All accessible objects (JSON)</a>{% elif data_object %}<a href="{% url 'json_data_export' data_object.pk %}">Original JSON</a>{% endif %}
-        {% if manual_editor %}<a href="{{ manual_editor.export_url }}">Manual relationships (JSON)</a>{% endif %}
+        {% if manual_editor %}
+          <a href="{{ manual_editor.export_url }}">Manual relationships (JSON)</a>
+          <a href="{{ manual_editor.export_url }}?format=jsonld">Typed relationships (JSON-LD)</a>
+        {% endif %}
       </div>
     </details>
   </div>
@@ -107,7 +110,18 @@
         <section id="{{ node.id }}-info" class="relationship-info-item" aria-labelledby="{{ node.id }}-heading">
           <h6 id="{{ node.id }}-heading"><span>{{ node.category }}</span>{{ node.label }}</h6>
           {% if node.details %}
+            {% if node.node_type %}<h3 class="graph-attribute-heading">Attributes</h3>{% endif %}
             <dl>{% for item in node.details %}<div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>{% endfor %}</dl>
+          {% endif %}
+          {% if node.node_type %}
+            <div class="graph-node-mapping">
+              {% if node.field_path %}<div>Metadata field <code>{{ node.field_path }}</code></div>{% endif %}
+              {% if node.input_paths %}<div>Calculated from {% for path in node.input_paths %}<code>{{ path }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+              {% if node.predicate %}<a href="{% url 'graph_vocabulary' %}#{{ node.predicate }}">{{ node.predicate }}</a>
+                <div>{{ node.relation_def.definition }}</div>
+              {% else %}<a href="{% url 'graph_vocabulary' %}#{{ node.node_type.term }}">{{ node.node_type.term }}</a>
+                <div>{{ node.node_type.definition }}</div>{% endif %}
+            </div>
           {% endif %}
           {% if node.connections %}
           <nav class="graph-connections" aria-label="Connections for {{ node.label }}">
@@ -121,7 +135,7 @@
           <a class="graph-source-link" href="{{ node.source_url }}">{{ node.source_label }}</a>
           {% if node.graph_url %}<a class="graph-source-link" href="{{ node.graph_url }}">View object graph</a>{% endif %}
           {% elif data_object %}
-          <a class="graph-source-link" href="{{ graph_detail_url }}{% if node.kind == 'output' %}#data-curves{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}#data-loading{% else %}#data-metadata{% endif %}">{% if node.kind == 'output' %}View curves and download data{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}View loading details{% else %}View data details{% endif %}</a>
+          <a class="graph-source-link" href="{{ graph_detail_url }}{% if node.kind == 'output' or node.kind == 'series' %}#data-curves{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}#data-loading{% else %}#data-metadata{% endif %}">{% if node.kind == 'output' or node.kind == 'series' %}View curves and download data{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}View loading details{% else %}View data details{% endif %}</a>
           {% endif %}
         </section>
       {% endfor %}
@@ -132,5 +146,22 @@
   <p id="graph-status" role="status" class="graph-status" hidden></p>
   {% else %}
     <p class="relationship-empty">No related metadata is available for this object.</p>
+  {% endif %}
+  {% if data_object and not relationship_graph.is_collection %}
+    <div class="graph-model-tools">
+      <a class="graph-semantic-download" href="{% url 'object_knowledge_graph' data_object.pk %}">Knowledge graph (JSON-LD)</a>
+      <details id="graph-field-mapping">
+        <summary>Field mapping</summary>
+        <p>Fields use MiMeDat compatibility names and zero-based positions. Each row represents one node. <a href="{% url 'graph_vocabulary' %}">View vocabulary and definitions</a></p>
+        <div class="graph-mapping-table"><table class="table table-sm"><thead><tr><th>Field or calculation inputs</th><th>Node</th><th>Incoming relationship</th><th>Attributes</th></tr></thead><tbody>
+          {% for node in relationship_graph.nodes %}
+          <tr><td>{% if node.field_path %}<code>{{ node.field_path }}</code>{% else %}{% for path in node.input_paths %}<code>{{ path }}</code><br>{% endfor %}{% endif %}</td>
+            <td>{% if relationship_graph.count %}<a class="graph-node-link" href="#{{ node.id }}-info">{{ node.label }}</a>{% else %}{{ node.label }}{% endif %}<small>{{ node.category }}</small></td>
+            <td>{% if node.predicate %}{{ node.parent_label }} → <a href="{% url 'graph_vocabulary' %}#{{ node.predicate }}">{{ node.relation }}</a>{% else %}Root{% endif %}</td>
+            <td>{% for item in node.details %}{{ item.label }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</td></tr>
+          {% endfor %}
+        </tbody></table></div>
+      </details>
+    </div>
   {% endif %}
 </section>

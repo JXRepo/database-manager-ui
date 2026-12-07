@@ -13,6 +13,7 @@ from django.db.models import BigIntegerField, BinaryField, Count, F, Func, Q, Te
 from django.db.models.functions import Cast
 from django.urls import reverse
 
+from .collection_predicates import COLLECTION_PREDICATES
 from .collection_summary import build_collection_summary
 from .study_comparison import SUMMARY_VERSION, outdated_summary_query
 
@@ -548,10 +549,14 @@ def build_collection_context(accessible_queryset, *, title, base_url, params, ma
         visible_manual_total = len(visible_manual)
         visible_manual = visible_manual[:MAX_VISIBLE_MANUAL_EDGES]
         for row in visible_manual:
+            predicate = COLLECTION_PREDICATES.get(row.get("predicate"))
+            relation = row["label"]
+            if predicate:
+                relation += f' ({predicate["term"]})'
             connections.append({
                 "source": f"collection-object-{row['source_id']}",
                 "target": f"collection-object-{row['target_id']}",
-                "relation": row["label"], "manual_id": row["id"], "revision": row["revision"],
+                "relation": relation, "manual_id": row["id"], "revision": row["revision"],
             })
         graph = _layout(nodes, view, connections)
     context = {

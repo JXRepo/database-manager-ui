@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET
@@ -16,7 +16,9 @@ from apps.dyn_api.metadata_compat import field_value, metadata_view
 from .advanced_search import matches_whole_words
 from .collection_navigation import navigation_context, with_graph_context
 from .detail_relationships import build_relationship_graph
-from .models import JSONData
+from .collection_predicates import COLLECTION_PREDICATES
+from .graph_vocabulary import ATTRIBUTES, DCMI, NODE_TYPES, RELATIONS
+from .research_collections import accessible_objects
 from .views import _assistant_text, _build_mechanical_bc_items, _extract_plot_variables, _split_keyword_terms
 
 
@@ -114,12 +116,7 @@ def graph_view(request):
             "selection_error": "Choose one valid data object to open its graph.",
         }, status=400)
 
-    shares = JSONData.shared_users.through.objects.filter(
-        jsondata_id=OuterRef("pk"), user_id=request.user.pk,
-    )
-    accessible = JSONData.objects.annotate(shared_with_viewer=Exists(shares)).filter(
-        Q(owner=request.user) | Q(access_type="all") | Q(shared_with_viewer=True),
-    )
+    accessible = accessible_objects(request.user)
     obj = get_object_or_404(accessible, pk=int(value)) if value else None
     view = "detailed" if request.GET.getlist("view") == ["detailed"] else "compact"
     graph = None
@@ -187,3 +184,42 @@ def graph_view(request):
                 {**params, "page": page.next_page_number()},
             )
     return render(request, "pages/graph.html", context)
+
+
+@require_GET
+def graph_vocabulary(request):
+    """Show the definitions used by object graphs and collection assertions"""
+    if request.GET.get("format") == "jsonld":
+        namespace = request.build_absolute_uri(reverse("graph_vocabulary")) + "#"
+        terms = [
+            {"@id": namespace + item.term, "@type": "rdfs:Class", "rdfs:label": item.label, "rdfs:comment": item.definition}
+            for item in NODE_TYPES.values() if ":" not in item.term
+        ]
+        for key, relation in RELATIONS.items():
+            if ":" in key:
+                continue  # Standard terms keep the domain and range declared by their publisher.
+            source = NODE_TYPES[relation.source].term
+            target = NODE_TYPES[relation.target].term
+            terms.append({
+                "@id": namespace + key, "@type": "rdf:Property",
+                "rdfs:label": relation.label, "rdfs:comment": relation.definition,
+                "rdfs:domain": {"@id": source if ":" in source else namespace + source},
+                "rdfs:range": {"@id": target if ":" in target else namespace + target},
+            })
+        terms.extend({"@id": namespace + key, "@type": "rdf:Property", "rdfs:comment": definition}
+                     for key, definition in ATTRIBUTES.items())
+        return JsonResponse({
+            "@context": {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+                         "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+                         "dcmitype": "http://purl.org/dc/dcmitype/"},
+            "@graph": terms,
+        }, content_type="application/ld+json")
+    relations = [
+        {"term": term, "label": relation.label, "definition": relation.definition,
+         "source": NODE_TYPES[relation.source].label, "target": NODE_TYPES[relation.target].label}
+        for term, relation in RELATIONS.items()
+    ]
+    return render(request, "pages/graph_vocabulary.html", {
+        "node_types": NODE_TYPES.values(), "relations": relations, "attributes": ATTRIBUTES,
+        "collection_terms": COLLECTION_PREDICATES, "dcmi": DCMI,
+    })
