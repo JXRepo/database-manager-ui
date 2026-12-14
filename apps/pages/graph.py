@@ -10,21 +10,23 @@ from django.db.models.fields.json import KT
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from apps.dyn_api.metadata_compat import field_value, metadata_view
 
 from .advanced_search import matches_whole_words
-from .collection_navigation import navigation_context, with_graph_context
+from .collection_navigation import navigation_context, object_graph_links, with_graph_context
 from .detail_relationships import build_relationship_graph
 from .collection_predicates import COLLECTION_PREDICATES
+from .graph_access import includes_record, read_scope, record_access, scoped_objects, scope_options
 from .graph_vocabulary import ATTRIBUTES, DCMI, NODE_TYPES, RELATIONS
 from .graph_related import add_discovery_links
 from .research_collections import accessible_objects
 from .views import _assistant_text, _build_mechanical_bc_items, _graph_plot_variables, _split_keyword_terms
 
 
-def _object_option(obj):
+def _object_option(obj, viewer):
     """
     Read a selector label without normalizing or retaining the object's arrays
 
@@ -32,6 +34,8 @@ def _object_option(obj):
     ----------
     obj : JSONData
         An accessible record fetched for the current selector page.
+    viewer : User
+        Signed in user viewing this object.
 
     Returns
     -------
@@ -39,13 +43,13 @@ def _object_option(obj):
         Local record ID, title and supplied identifier.
     """
     return {
-        "pk": obj.pk,
+        "pk": obj.pk, "access": record_access(obj, viewer),
         "title": _assistant_text(field_value(obj.data, "title")),
         "identifier": _assistant_text(field_value(obj.data, "identifier")),
     }
 
 
-def _object_choices(objects, query, page_number):
+def _object_choices(objects, query, page_number, viewer):
     """
     Prepare one bounded selector page using the existing whole word matcher
 
@@ -60,6 +64,8 @@ def _object_choices(objects, query, page_number):
         Optional title or identifier words.
     page_number : str or None
         Requested selector page.
+    viewer : User
+        Signed in user viewing this page.
 
     Returns
     -------
@@ -68,16 +74,17 @@ def _object_choices(objects, query, page_number):
     """
     labels = objects.annotate(
         picker_title=KT("collection_summary__title"), picker_identifier=KT("collection_summary__identifier"),
-    ).only("pk").order_by("-uploaded_at", "-pk")
+    ).only("pk", "owner_id", "access_type").order_by("-uploaded_at", "-pk")
 
     def options(rows):
         for obj in rows.iterator(chunk_size=100):
             if obj.picker_title is not None:
-                yield {"pk": obj.pk, "title": obj.picker_title, "identifier": obj.picker_identifier or ""}
+                yield {"pk": obj.pk, "title": obj.picker_title, "identifier": obj.picker_identifier or "",
+                       "access": record_access(obj, viewer)}
             else:
-                legacy = objects.only("pk", "data").filter(pk=obj.pk).first()
+                legacy = objects.only("pk", "data", "owner_id", "access_type").filter(pk=obj.pk).first()
                 if legacy is not None:
-                    yield _object_option(legacy)
+                    yield _object_option(legacy, viewer)
 
     if query:
         matches = []
@@ -93,6 +100,7 @@ def _object_choices(objects, query, page_number):
 
 @login_required
 @require_GET
+@never_cache
 def graph_view(request):
     """
     Show a selected record's graph and an optional accessible object picker
@@ -103,14 +111,14 @@ def graph_view(request):
     Parameters
     ----------
     request : HttpRequest
-        A GET request with optional object, view, choose, q and page arguments.
+        A GET request with optional object, view, choose, scope, q and page arguments.
 
     Returns
     -------
     HttpResponse
         Graph workspace, object chooser or a clear invalid selection response.
     """
-    if not any(key in request.GET for key in ("object", "choose", "q", "page")):
+    if not any(key in request.GET for key in ("object", "choose", "scope", "q", "page")):
         from .research_collections import _index_response
 
         return _index_response(request, graph_home=True)
@@ -126,7 +134,11 @@ def graph_view(request):
             "selection_error": "Choose one valid data object to open its graph.",
         }, status=400)
 
-    accessible = accessible_objects(request.user)
+    try:
+        scope = read_scope(request.GET)
+    except ValueError as exc:
+        return render(request, "pages/graph.html", {"selection_error": str(exc)}, status=400)
+    accessible = scoped_objects(accessible_objects(request.user), request.user, scope)
     obj = get_object_or_404(accessible, pk=int(value)) if value else None
     view = "detailed" if request.GET.getlist("view") == ["detailed"] else "compact"
     graph = None
@@ -140,27 +152,22 @@ def graph_view(request):
         graph["has_loading_details"] = has_loading and any(
             item["is_defined"] for item in _build_mechanical_bc_items(metadata)
         )
-        current = _object_option(obj)
+        current = _object_option(obj, request.user)
 
     choose = obj is None or request.GET.get("choose") == "1"
     query = request.GET.get("q", "").strip()
     context = {
         "data_object": obj, "current_object": current, "relationship_graph": graph,
         "choose_object": choose, "object_query": query, "object_options": [],
-        "graph_view_mode": view,
+        "graph_view_mode": view, "scope": scope,
     }
     context.update(navigation_context(request))
+    # Omit the default unless it overrides a collection or selection.
+    scope_params = {"scope": scope} if scope != "all" or ("scope" in request.GET and context["graph_context"]) else {}
+    context["graph_scope"] = scope_params.get("scope", "")
     if obj is not None:
-        add_discovery_links(graph, obj, context)
-        detail_url = reverse("json_data_detail", args=[obj.pk])
-        view_suffix = "&view=detailed" if view == "detailed" else ""
-        context["graph_detail_url"] = with_graph_context(detail_url, context["graph_context"])
-        context["graph_detail_graph_url"] = with_graph_context(
-            detail_url + "?tab=graph" + view_suffix, context["graph_context"],
-        )
-        context["graph_standalone_url"] = with_graph_context(
-            reverse("graph") + f"?object={obj.pk}" + view_suffix, context["graph_context"],
-        )
+        context.update(object_graph_links(obj.pk, view, context["graph_context"], context["graph_scope"]))
+        add_discovery_links(graph, obj, context, request.user)
         params = request.GET.copy()
         params["object"] = obj.pk
         for mode in ("compact", "detailed"):
@@ -169,16 +176,27 @@ def graph_view(request):
                 reverse("graph") + "?" + params.urlencode(), context["graph_context"],
             )
     if choose:
-        page, options = _object_choices(accessible, query, request.GET.get("page"))
-        params = {"choose": "1", "q": query}
+        page, options = _object_choices(accessible, query, request.GET.get("page"), request.user)
+        params = {"choose": "1", **scope_params}
         if view == "detailed":
             params["view"] = view
         if obj is not None:
             params["object"] = obj.pk
         if context["graph_context"]:
             params["graph_context"] = context["graph_context"]
+        context["clear_url"] = reverse("graph") + "?" + urlencode(params)
+        if query:
+            params["q"] = query
+
+        def scope_url(key):
+            target = {**params, "scope": key}
+            if obj is not None and not includes_record(obj, request.user, key):
+                target.pop("object")
+            return reverse("graph") + "?" + urlencode(target)
+
+        context["scope_options"] = scope_options(scope, scope_url)
         for option in options:
-            option_params = {"object": option["pk"]}
+            option_params = {"object": option["pk"], **scope_params}
             if view == "detailed":
                 option_params["view"] = view
             option["graph_url"] = with_graph_context(

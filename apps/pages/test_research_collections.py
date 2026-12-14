@@ -39,7 +39,7 @@ TEST_TEMPLATES = [{
 }]
 
 
-def graph_context(objects, *, title, base_url, params, manual_relationships=(), summary_budget=None):
+def graph_context(objects, *, title, base_url, params, viewer, manual_relationships=(), summary_budget=None):
     """
     Isolate graph rendering while observing exactly which records reach it
 
@@ -53,6 +53,8 @@ def graph_context(objects, *, title, base_url, params, manual_relationships=(), 
         Workspace URL.
     params : QueryDict
         Requested display options.
+    viewer : User
+        Signed in user viewing the collection.
     manual_relationships : sequence of dict, optional
         Accessible manual annotations passed to the actual renderer.
     summary_budget : object or None, optional

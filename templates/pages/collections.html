@@ -14,10 +14,14 @@
     {% if graph_home %}
     <section class="collection-card" aria-labelledby="collections-heading">
       <div class="collection-section-heading"><h2 id="collections-heading">Explore a data object</h2>
-        <a href="{% url 'graph' %}?choose=1">Browse objects</a>
+        <button type="submit" form="graph-start-search" class="btn btn-link p-0">Browse objects</button>
       </div>
-      <form class="collection-find" action="{% url 'graph' %}" method="get">
+      <form id="graph-start-search" class="collection-find" action="{% url 'graph' %}" method="get">
         <input type="hidden" name="choose" value="1">
+        <label class="visually-hidden" for="graph-start-scope">Search within</label>
+        <select id="graph-start-scope" name="scope" class="form-select w-auto pe-5">
+          {% for key, label in graph_scopes %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
         <label class="visually-hidden" for="graph-start-query">Search by title or identifier</label>
         <input class="form-control" id="graph-start-query" type="search" name="q" placeholder="Search by title or identifier">
         <button class="btn btn-primary text-nowrap" type="submit">Find an object</button>

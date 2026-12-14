@@ -361,6 +361,8 @@ const {join} = require('node:path');
     assert.ok(svg.includes('Research collection'));
     assert.equal(svg.includes('<foreignObject'), false);
     assert.equal((svg.match(/data-node="/g) || []).length, 18);
+    assert.equal((svg.match(/data-record-access="shared"/g) || []).length, 1);
+    assert.equal((svg.match(/data-record-access="private"/g) || []).length, 15);
     await click('.graph-download summary');
     await click('#graph-save-png');
     const png = await download('collection-relationships-detailed.png');

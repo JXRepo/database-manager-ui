@@ -549,6 +549,19 @@ object detail page. Opening a saved collection from here goes directly to
 **Explore relationships**. The separate **Collections** entry at
 `/graph/collections/` opens saved collections at their **Parameter map**.
 
+Choose a scope before searching or browsing. **All accessible data** is the
+default. It includes public objects, your own private objects and private
+objects shared directly with you. **Public only** includes objects visible
+to everyone signed in to the platform. **My data** covers all your uploads,
+including public ones. **Shared with me** shows only private objects that
+other people have shared with you.
+
+The globe marks public objects, the lock marks your private uploads, and
+the people icon marks private objects shared with you. These indicators
+appear on object cards and in graph images. They reflect your access when
+you opened the page. They do not change sharing settings or become part of
+the original data or the object graph JSON-LD.
+
 In Search or My Data, select objects on the displayed page and choose
 **Open selection in Graph**. Explore
 the selection immediately, save it with a name and optional description, or add
@@ -840,8 +853,14 @@ fields. Names such as `S11` alone do not determine their units or meaning.
 Select a node and choose a field under **Find related data**. The record
 card also offers shortcuts to the first occurrence of several fields. Opening
 an object from a collection or temporary selection starts within that group.
-Choose **All accessible data** to extend the search. Changing scope clears
-the current picks. Without a workspace, matching covers all accessible data.
+**Match within** lets you switch to any of the four scopes. Changing scope
+clears the current picks and starts at the first page of matches.
+
+The source stays visible so you can compare a private simulation with public
+results. When you choose **Public only** with a private source, the page
+shows a reminder and a link to choose a public source. For a presentation
+with only public objects, start with a public source and use **Public only**
+for the matches. Check collection names and annotations before sharing any image.
 
 The server reads the chosen field from the source record. Supported matches
 include software name, software with an exact version, phase name, model name
@@ -881,9 +900,11 @@ The object chooser combines title or identifier search with a bounded list of 25
 objects per page. Click a record row to open its graph directly. **Change data**
 opens the same list above the current graph, and **Close chooser** returns to the
 canvas. Searches require all entered whole words, ignoring case and word order.
-Only owned, public or explicitly shared records appear. Browsing picker pages
-keeps the current graph until another object is opened. With JavaScript, the
-selected node and card view also survive chooser navigation and searches.
+Browsing pages or clearing search words keeps your scope and current graph.
+Switching to a scope that excludes the open object closes its graph. With
+JavaScript, the selected node and card view also survive chooser navigation
+and searches. **Copy link** retains **Public only** and omits personal
+filters and search words. Recipients need their own access to the object.
 
 Models connect to their own phase; equal phase names do not merge distinct
 entries. Select a node with the mouse or Tab and Enter to read its complete name

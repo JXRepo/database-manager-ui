@@ -21,6 +21,9 @@
 
 ## Related data
 
+- Graph search and matching default to All accessible data outside a workspace. Public only includes records visible to all users who sign in, My data includes all owned uploads and Shared with me includes only private records explicitly shared by others. Apply scopes on top of current access before matching, checking index coverage or paging. Reject invalid or repeated scopes
+- Retain the source as the explicit reference when filtering matches. Warn when Public only shows matches beside a private source and provide a public source picker. Reset picks and focus on scope changes. In the object chooser, clear the open graph when its record falls outside the new scope
+- Show current object access in the chooser, related data, detail graph, collection and selection graphs and their images. Keep access labels out of stored metadata, indexed evidence, object JSON and semantic exports
 - Start from a recorded field on an accessible object. Resolve its current value on the server. Apply current access before matching, counting, paging, inspecting and creating a new selection. Default to the bound collection or temporary selection when present and allow an explicit switch to all accessible data
 - Match only supported scalar evidence. Use the same entry for loading type and mode, the same model family for model names, a single software label for exact version matching and a single creator for a verified ORCID format. Restrict state ID matches to explicit undeformed grids and valid recorded IDs. Omit conflicting and incomplete evidence
 - Show paths and values for both records, the matching rule and available summary differences. Dotted links have no direction. Never promote matches to scientific assertions, manual relationships or object graph exports

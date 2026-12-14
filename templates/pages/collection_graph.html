@@ -136,7 +136,7 @@
         <thead><tr>{% if collection %}<th scope="col" class="collection-check-column"><span class="visually-hidden">Select</span></th>{% endif %}<th scope="col">Data object</th><th scope="col">Phase</th><th scope="col">Software / version</th><th scope="col">Loading type / mode</th><th scope="col"><span class="visually-hidden">Open</span></th></tr></thead>
         <tbody>{% for row in object_rows %}<tr>
           {% if collection %}<td><input type="checkbox" class="form-check-input collection-member-checkbox" name="selected_objects" value="{{ row.pk }}" aria-label="Select {{ row.title|default:row.identifier }}"></td>{% endif %}
-          <td><a class="collection-object-title" href="{{ row.detail_url }}">{{ row.title|default:row.identifier|default:"Untitled data object" }}</a>{% if row.identifier %}<span class="collection-object-id">{{ row.identifier }}</span>{% endif %}</td>
+          <td><a class="collection-object-title" href="{{ row.detail_url }}">{{ row.title|default:row.identifier|default:"Untitled data object" }}</a>{% if row.identifier %}<span class="collection-object-id">{{ row.identifier }}</span>{% endif %}{% include "pages/graph_access.html" with access=row.access only %}</td>
           <td>{{ row.phase|default:"—" }}</td><td>{{ row.software|default:"—" }}{% if row.software_version %}<span class="collection-object-version">{{ row.software_version }}</span>{% endif %}</td><td>{{ row.loading|default:"—" }}</td>
           <td><a href="{{ row.graph_url }}" class="collection-object-graph">Object graph</a></td>
         </tr>{% endfor %}</tbody>

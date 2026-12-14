@@ -19,6 +19,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .models import JSONData, ResearchCollection
 from .collection_graph import CollectionSummaryPending, SummaryPreparationBudget
 from .collection_navigation import CONTEXT_ERROR, navigation_fields, read_navigation, workspace_navigation
+from .graph_access import SCOPES
 from .temporary_selections import append_selection, create_selection, selection_ids
 
 
@@ -205,6 +206,7 @@ def _index_response(request, *, error="", status=200, graph_home=False):
     page = Paginator(collections, 25).get_page(request.GET.get("collection_page" if graph_home else "page"))
     return render(request, "pages/collections.html", {
         "graph_home": graph_home, "index_title": "Graph" if graph_home else "Collections",
+        "graph_scopes": SCOPES.items(),
         "index_url": reverse("graph" if graph_home else "collection_index"),
         "query_name": "collection_q" if graph_home else "q",
         "page_name": "collection_page" if graph_home else "page",
@@ -213,7 +215,7 @@ def _index_response(request, *, error="", status=200, graph_home=False):
     }, status=status)
 
 
-def _graph_context(objects, *, title, base_url, params, manual_relationships=(), summary_budget=None):
+def _graph_context(objects, *, title, base_url, params, viewer, manual_relationships=(), summary_budget=None):
     """
     Build graph summaries after the view has enforced record access
 
@@ -227,6 +229,8 @@ def _graph_context(objects, *, title, base_url, params, manual_relationships=(),
         Local workspace URL.
     params : QueryDict
         Requested grouping and navigation options.
+    viewer : User
+        Signed in user viewing the collection.
     manual_relationships : sequence of dict, optional
         Separately stored collection relationships with accessible endpoints.
     summary_budget : SummaryPreparationBudget or None, optional
@@ -239,7 +243,7 @@ def _graph_context(objects, *, title, base_url, params, manual_relationships=(),
     """
     from .collection_graph import build_collection_context
 
-    return build_collection_context(objects, title=title, base_url=base_url, params=params,
+    return build_collection_context(objects, title=title, base_url=base_url, params=params, viewer=viewer,
                                     manual_relationships=manual_relationships, summary_budget=summary_budget)
 
 
@@ -304,7 +308,7 @@ def _workspace_response(request, *, collection=None, token="", form=None, error=
                 "id", "source_id", "target_id", "label", "predicate", "evidence", "revision",
             ))
         summary_budget = SummaryPreparationBudget()
-        graph_options = {"manual_relationships": manual_rows, "summary_budget": summary_budget}
+        graph_options = {"manual_relationships": manual_rows, "summary_budget": summary_budget, "viewer": request.user}
         context.update(_graph_context(objects, title=title, base_url=url, params=params, **graph_options))
         if "manual_member_summaries" in context:
             from .study_workspace import build_study_workspace_context

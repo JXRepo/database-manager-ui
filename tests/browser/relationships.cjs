@@ -120,8 +120,10 @@ const {join} = require('node:path');
             const text = node.querySelector('.relationship-label').getBoundingClientRect();
             const previews = Array.from(node.querySelectorAll('.relationship-preview-item')).filter(item => item.getBoundingClientRect().height > 0);
             const caption = node.querySelector('.relationship-category').getBoundingClientRect();
+            const access = node.querySelector(':scope > g')?.getBoundingClientRect();
             return {id: node.dataset.node, inside: text.left >= rect.left && text.right <= rect.right
               && text.top >= rect.top && text.bottom <= rect.bottom && caption.left >= rect.left && caption.right <= rect.right
+              && (!node.dataset.recordAccess || (access && caption.right < access.left && access.right <= rect.right && access.top >= rect.top))
               && previews.every(item => {const box = item.getBoundingClientRect(); return box.left >= rect.left && box.right <= rect.right && box.bottom <= rect.bottom;})};
           }),
         };
@@ -271,6 +273,8 @@ const {join} = require('node:path');
     await click('.graph-download summary');
     await click('#graph-save-svg');
     const svgText = (await downloaded('svg')).toString('utf8');
+    assert.match(svgText, /data-record-access="private"/);
+    assert.match(svgText, />Private<\/text>/);
     const exported = await evaluate(`(() => {
       const image = new DOMParser().parseFromString(${JSON.stringify(svgText)}, 'image/svg+xml');
       return {errors: image.querySelectorAll('parsererror').length, html: image.querySelectorAll('foreignObject').length,
@@ -510,6 +514,26 @@ const {join} = require('node:path');
     await until(`location.pathname === '/graph/' && location.search === '' && document.readyState === 'complete'`);
     assert.equal(await evaluate(`!!document.querySelector('#detail-relationships')`), false);
     assert.equal(await evaluate(`!!document.querySelector('#collections-heading')`), true);
+    assert.equal(await evaluate(`document.querySelector('#graph-start-scope').value`), 'all');
+    await evaluate(`document.querySelector('#graph-start-scope').value = 'public';
+      document.querySelector('#graph-start-query').value = 'Reference simulation'`);
+    await click('.collection-find button');
+    await until(`document.querySelector('.graph-scopes [aria-current]')?.dataset.scope === 'public'`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.graph-object-option .graph-access'), n => n.textContent.trim())`),
+      ['Public', 'Public']);
+    await click('.graph-scopes [data-scope="shared"]');
+    await until(`document.querySelector('.graph-scopes [aria-current]')?.dataset.scope === 'shared'`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.graph-object-option .graph-access'), n => n.textContent.trim())`),
+      ['Shared with me', 'Shared with me']);
+    await click('.graph-object-option');
+    await until(`!!document.querySelector('.graph-current-object .graph-access')`);
+    assert.equal(await evaluate(`document.querySelector('.graph-current-object .graph-access').textContent.trim()`), 'Shared with me');
+    await click('#graph-change-data');
+    await until(`document.querySelector('.graph-scopes [aria-current]')?.dataset.scope === 'shared'`);
+    await click('.graph-scopes [data-scope="mine"]');
+    await until(`document.querySelector('.graph-scopes [aria-current]')?.dataset.scope === 'mine'`);
+    assert.equal(await evaluate(`!!document.querySelector('.graph-object-bar')`), false);
+    assert.equal(await evaluate(`document.querySelector('.graph-picker').textContent.includes('Inaccessible experiment')`), false);
     await navigate(cases.picker);
     for (const width of [1280, 1440, 1920]) {
       await command('Emulation.setDeviceMetricsOverride', {width, height: 1000, deviceScaleFactor: 1, mobile: false});
@@ -586,8 +610,31 @@ const {join} = require('node:path');
     await until(`document.querySelector('#study-curves')?.open && document.readyState === 'complete'`);
     assert.equal(await evaluate(`new URL(location.href).searchParams.get('compare').split(',').length`), 3);
     await navigate(savedMatches);
+    await click('.graph-scopes [data-scope="public"]');
+    await until(`document.querySelector('.graph-scopes [aria-current]')?.dataset.scope === 'public'`);
+    assert.equal(await evaluate(`document.querySelectorAll('.match-candidate').length`), 1);
+    assert.equal(await evaluate(`document.querySelectorAll('.related-selection [name="selected_objects"]').length`), 1);
+    assert.match(await evaluate(`document.querySelector('.related-source-notice').innerText`), /source is private/);
+    assert.equal(await evaluate(`document.querySelector('.match-source .graph-access').textContent.trim()`), 'Private');
+    assert.equal(await evaluate(`document.querySelector('.match-candidate .graph-access').textContent.trim()`), 'Public');
+    await screenshot('related-public');
     await click('#related-explore');
     await until(`document.querySelector('.relationship-node[aria-current]')?.dataset.node === 'relationship-software'`);
+    assert.equal(await evaluate(`document.querySelector('[data-kind="record"]').dataset.recordAccess`), 'public');
+    assert.equal(await evaluate(`new URL(location.href).searchParams.get('scope')`), 'public');
+    await layout('public with long title');
+    await evaluate(`Object.defineProperty(navigator, 'clipboard', {configurable: true,
+      value: {writeText: async value => {window.copiedGraphLink = value;}}})`);
+    await click('#graph-copy-link');
+    await until(`!!window.copiedGraphLink`);
+    assert.equal(new URL(await evaluate('window.copiedGraphLink')).searchParams.get('scope'), 'public');
+    await navigate(cases.sample + '&choose=1&scope=mine&q=steel');
+    await evaluate(`Object.defineProperty(navigator, 'clipboard', {configurable: true,
+      value: {writeText: async value => {window.copiedGraphLink = value;}}})`);
+    await click('#graph-copy-link');
+    await until(`!!window.copiedGraphLink`);
+    const sharedURL = new URL(await evaluate('window.copiedGraphLink'));
+    assert.deepEqual([...sharedURL.searchParams.keys()], ['object']);
     await command('Emulation.setScriptExecutionDisabled', {value: true});
     await navigate(cases.picker);
     await evaluate(`document.querySelector('#graph-query').value = 'steel uniaxial'`);
@@ -606,6 +653,10 @@ const {join} = require('node:path');
     await screenshot('without-javascript');
     await click('#relationship-software-info .graph-discover a[href*="rule=software"]');
     await until(`!!document.querySelector('#related-pick') && document.readyState === 'complete'`);
+    await click('.graph-scopes [data-scope="shared"]');
+    await until(`document.querySelector('.graph-scopes [aria-current]')?.dataset.scope === 'shared'`);
+    assert.equal(await evaluate(`document.querySelectorAll('.match-candidate').length`), 1);
+    assert.equal(await evaluate(`document.querySelector('.match-candidate .graph-access').textContent.trim()`), 'Shared with me');
     await click('#related-pick');
     await until(`document.readyState === 'complete' && document.querySelectorAll('.related-selection [name="selected_objects"]').length === 2`);
     await click('.related-selection [value="save"]');

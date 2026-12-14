@@ -5,6 +5,7 @@
   <div class="relationship-toolbar">
     <h2 id="relationship-heading">Relationships</h2>
     <span class="relationship-count">{{ relationship_graph.nodes|length }} nodes · {{ relationship_graph.count }} connection{{ relationship_graph.count|pluralize }}</span>
+    {% if not relationship_graph.is_collection and not current_object %}{% include "pages/graph_access.html" with access=relationship_graph.nodes.0.access only %}{% endif %}
     {% if relationship_graph.count %}
     <div class="graph-view-modes" role="group" aria-label="Node presentation">
       <a href="{{ graph_compact_url }}" data-graph-view="compact" role="button" aria-pressed="{% if relationship_graph.view == 'compact' %}true{% else %}false{% endif %}" title="Show names and relationships">Compact</a>
@@ -63,10 +64,12 @@
           <g transform="translate({{ node.x }} {{ node.y }})">
             <a class="relationship-node relationship-node-{{ node.kind }}" href="#{{ node.id }}-info"
                data-node="{{ node.id }}" data-legacy-node="{{ node.legacy_id }}" data-kind="{{ node.kind }}"{% if node.object_pk %} data-object-pk="{{ node.object_pk }}"{% endif %}
-               aria-label="{{ node.category }}: {{ node.label }}" tabindex="0">
-              <title>{{ node.category }}: {{ node.label }}{% if node.relation %} — {{ node.relation }}{% endif %}</title>
+               {% if node.access %}data-record-access="{{ node.access.key }}"{% endif %}
+               aria-label="{{ node.category }}: {{ node.label }}{% if node.access %} · {{ node.access.label }}{% endif %}" tabindex="0">
+              <title>{{ node.category }}: {{ node.label }}{% if node.relation %} — {{ node.relation }}{% endif %}{% if node.access %} · {{ node.access.label }}{% endif %}</title>
               <rect width="{{ relationship_graph.node_width }}" height="{{ node.height }}" rx="10"></rect>
               <text class="relationship-category" x="14" y="18">{{ node.relation|default:node.category }}</text>
+              {% if node.access %}{% include "pages/graph_access.html" with access=node.access on_node=True only %}{% endif %}
               <line class="relationship-divider" x1="0" y1="26" x2="232" y2="26"></line>
               <foreignObject class="relationship-title-box" x="14" y="34" width="204" height="36">
                 <div xmlns="http://www.w3.org/1999/xhtml" class="relationship-label">{{ node.label }}</div>
@@ -130,9 +133,10 @@
       {% for node in relationship_graph.nodes %}
         <section id="{{ node.id }}-info" class="relationship-info-item" aria-labelledby="{{ node.id }}-heading">
           <h6 id="{{ node.id }}-heading"><span>{{ node.category }}</span>{{ node.label }}</h6>
+          {% if node.access %}{% include "pages/graph_access.html" with access=node.access only %}{% endif %}
           {% if node.discover %}
           <nav class="graph-discover" aria-label="Find related data for {{ node.label }}">
-            <h3>Find related data</h3>
+            <h3>Find related data <small>{{ relationship_graph.discovery_scope }}</small></h3>
             {% for option in node.discover %}
               <a href="{{ option.url }}" data-graph-url>{{ option.label }}<span>{{ option.value }}</span></a>
             {% endfor %}

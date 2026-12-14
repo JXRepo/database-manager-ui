@@ -13,6 +13,16 @@
 .graph-picker { padding: 20px; margin-bottom: 16px; }
 .graph-picker-heading h2 { font-size: 17px; line-height: 1.5; margin: 0 0 4px; }
 .graph-picker-heading p { font-size: 13px; color: #68778d; margin: 0 0 16px; }
+.graph-scopes { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 12px; }
+.graph-scopes > span { margin-right: 5px; color: #586981; }
+.graph-scopes :is(a, strong) { display: inline-block; padding: 5px 10px; white-space: nowrap; border-radius: 5px; }
+.graph-scopes a { color: #425675; text-decoration: none; }
+.graph-scopes a:hover { background: #f1f5fb; color: #265cac; }
+.graph-scopes strong { background: #edf3ff; color: #265cac; box-shadow: inset 0 0 0 1px #b4c9ea; font-weight: 600; }
+.graph-picker .graph-scopes { margin-bottom: 12px; }
+.graph-access { display: inline-flex; gap: 5px; align-items: center; flex: none; font-size: 12px; font-weight: 500; vertical-align: middle; white-space: nowrap; }
+.graph-current-object .graph-access { margin-left: 9px; }
+.relationship-info-item > .graph-access { margin-bottom: 8px; }
 .graph-find-form { display: flex; align-items: center; gap: 10px; max-width: 680px; margin-bottom: 16px; }
 .graph-find-form .form-control { min-width: 0; flex: 1; }
 .graph-picker .btn { white-space: nowrap; }
@@ -150,7 +160,8 @@
 .relationship-info h6 { margin: 0 0 12px; line-height: 1.55; }
 .relationship-info h6 > span { display: block; color: #68778d; font-size: 12px; font-weight: 400; margin-bottom: 6px; }
 .graph-discover { padding: 10px 12px; margin: 0 0 14px; background: #f3f7fd; border: 1px solid #e3ebf7; border-radius: 7px; }
-.graph-discover h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #354665; }
+.graph-discover h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; justify-content: space-between; margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #354665; }
+.graph-discover h3 small { font-size: 11px; font-weight: 400; color: #536780; }
 .graph-discover a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 12px; }
 .graph-discover a + a { border-top: 1px solid #e3ebf7; }
 .graph-discover span { max-width: 55%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: #536780; }

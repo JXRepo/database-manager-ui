@@ -25,13 +25,11 @@
         <a href="{{ source.graph_url }}" id="related-back">← Back to object</a>
         <h2 id="related-title">{{ rule }}</h2>
         <span class="relationship-count">{{ match_count }} matching object{{ match_count|pluralize }}</span>
-        {% if scope_url %}
-        <nav class="graph-view-modes" aria-label="Search scope">
-          {% if scope == 'workspace' %}<span aria-current="page">{{ scope_label }}</span><a href="{{ scope_url }}">All accessible data</a>
-          {% else %}<a href="{{ scope_url }}">{{ scope_label }}</a><span aria-current="page">All accessible data</span>{% endif %}
-        </nav>
-        {% else %}<span class="relationship-readonly">All accessible data</span>{% endif %}
+        {% include "pages/graph_scope.html" with scope_label="Match within" %}
       </div>
+      {% if scope == "public" and source.access.key != "public" %}
+        <p class="related-source-notice" role="note">The source is private and stays visible. Only the matches are public. <a href="{% url 'graph' %}?choose=1&amp;scope=public">Choose a public source</a></p>
+      {% endif %}
       {% if match_count %}
       <div class="related-workspace">
         <div class="related-canvas">
@@ -49,6 +47,7 @@
             </svg>
             <a class="related-card match-source" title="{{ source.title }}" href="{{ source.graph_url }}">
               <small>Source object</small><strong>{{ source.title }}</strong><span>{{ source.identifier }}</span>
+              {% include "pages/graph_access.html" with access=source.access only %}
             </a>
             <div class="related-card match-value" title="{{ match_label }}">
               <small>{{ rule }}</small><strong>{{ match_label }}</strong>
@@ -56,7 +55,7 @@
             <div class="related-neighbours">
               {% for row in drawn %}
                 <a class="related-card match-candidate" data-match="{{ row.pk }}" title="{{ row.title }} · {{ row.identifier }}" href="{{ row.inspect_url }}#related-graph"{% if inspected.pk == row.pk %} aria-current="true"{% endif %}>
-                  <small>{% if row.selected %}✓ Selected{% else %}Field match{% endif %}<span>{{ row.identifier }}</span></small>
+                  <small>{% include "pages/graph_access.html" with access=row.access icon_only=True only %}{% if row.selected %}✓ Selected{% else %}Field match{% endif %}<span>{{ row.identifier }}</span></small>
                   <strong>{{ row.title }}</strong>
                 </a>
               {% endfor %}
@@ -73,9 +72,9 @@
             <a class="btn btn-outline-primary btn-sm" href="{{ inspected.graph_url }}" id="related-explore">Explore object</a>
           </div>
           <dl class="match-proof">
-            <dt>Source · {{ source.identifier }}{% if source.title|length > 78 %}<details><summary>{{ source.title|truncatechars:72 }}</summary>{{ source.title }}</details>{% else %}<div>{{ source.title }}</div>{% endif %}</dt>
+            <dt>Source · {{ source.identifier }} {% include "pages/graph_access.html" with access=source.access only %}{% if source.title|length > 78 %}<details><summary>{{ source.title|truncatechars:72 }}</summary>{{ source.title }}</details>{% else %}<div>{{ source.title }}</div>{% endif %}</dt>
             {% for item in source.evidence %}<dd><code>{{ item.path }}</code><span>{{ item.value }}</span></dd>{% endfor %}
-            <dt>Match · {{ inspected.identifier }}{% if inspected.title|length > 78 %}<details><summary>{{ inspected.title|truncatechars:72 }}</summary>{{ inspected.title }}</details>{% else %}<div>{{ inspected.title }}</div>{% endif %}</dt>
+            <dt>Match · {{ inspected.identifier }} {% include "pages/graph_access.html" with access=inspected.access only %}{% if inspected.title|length > 78 %}<details><summary>{{ inspected.title|truncatechars:72 }}</summary>{{ inspected.title }}</details>{% else %}<div>{{ inspected.title }}</div>{% endif %}</dt>
             {% for item in inspected.evidence %}<dd><code>{{ item.path }}</code><span>{{ item.value }}</span></dd>{% endfor %}
           </dl>
           <a href="{{ inspected.detail_url }}">View matched data details</a>
@@ -109,7 +108,7 @@
       <div class="related-empty">
         <h3>No other objects match this field</h3>
         <p>{{ rule }} · {{ match_label }}</p><p>{{ rule_text }}</p>
-        {% if scope == 'workspace' %}<a href="{{ scope_url }}">Search all accessible data</a>{% else %}<a href="{{ source.graph_url }}">Choose another field on the object graph</a>{% endif %}
+        {% if scope != 'all' %}<a href="{{ all_url }}">Search all accessible data</a>{% else %}<a href="{{ source.graph_url }}">Choose another field on the object graph</a>{% endif %}
       </div>
       {% endif %}
     </section>
@@ -125,7 +124,7 @@
         <tbody>
         {% for row in rows %}
           <tr{% if row.pk == inspected.pk %} class="is-current"{% endif %}>
-            <td><a href="{{ row.inspect_url }}#related-graph">{{ row.title }}</a><small>{{ row.identifier }}</small></td>
+            <td><a href="{{ row.inspect_url }}#related-graph">{{ row.title }}</a><small>{{ row.identifier }}</small>{% include "pages/graph_access.html" with access=row.access only %}</td>
             <td>{% for field in row.evidence %}<div><code>{{ field.path }}</code> {{ field.value }}</div>{% endfor %}</td>
             <td>{% if row.toggle_url %}<a href="{{ row.toggle_url }}#related-graph">{% if row.selected %}Remove{% else %}Add to selection{% endif %}</a>{% else %}Selection full{% endif %}</td>
           </tr>

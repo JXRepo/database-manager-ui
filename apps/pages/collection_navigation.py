@@ -104,6 +104,28 @@ def with_graph_context(url, token):
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(params), parts.fragment))
 
 
+def object_graph_links(pk, view, token, scope="", *, detail=False):
+    """Keep the chosen scope and return context across object and graph views"""
+    filters = {"scope": scope} if scope else {}
+    presentation = {"view": view} if view == "detailed" else {}
+
+    def detail_link(**params):
+        return with_graph_context(reverse("json_data_detail", args=[pk], query={**params, **filters}), token)
+
+    links = {
+        "graph_scope": scope,
+        "graph_detail_url": detail_link(**presentation) if detail else detail_link(),
+        "graph_detail_graph_url": detail_link(tab="graph", **presentation),
+        "graph_standalone_url": with_graph_context(
+            reverse("graph", query={"object": pk, **presentation, **filters}), token,
+        ),
+    }
+    if detail:
+        for mode in ("compact", "detailed"):
+            links[f"graph_{mode}_url"] = detail_link(tab="graph", view=mode)
+    return links
+
+
 def read_navigation(request, *, data=None):
     """
     Resolve a signed workspace after checking the current user and session

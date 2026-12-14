@@ -151,6 +151,8 @@ const {join} = require('node:path');
     }
 
     await command('Page.enable');
+    // Keep the return link still while navigating to the source curve fragment.
+    await command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls:['https://*']});

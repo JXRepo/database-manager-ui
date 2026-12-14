@@ -1,0 +1,28 @@
+{% if access %}
+{% if on_node %}
+<g transform="translate(156 5)" color="{{ access.color }}">
+  <title>{{ access.label }} · {{ access.hint }}</title>
+  <text x="20" y="13" fill="currentColor" font-size="11" font-weight="600">{% if access.key == "shared" %}Shared{% else %}{{ access.label }}{% endif %}</text>
+  <g transform="scale(.67)">
+{% else %}
+<span class="graph-access" title="{{ access.hint }}" style="color: {{ access.color }}">
+  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+{% endif %}
+    <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      {% if access.key == "public" %}
+        <circle cx="12" cy="12" r="9"/><path d="M3 12h18 M12 3c-5 5-5 13 0 18 M12 3c5 5 5 13 0 18"/>
+      {% elif access.key == "private" %}
+        <path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"/>
+      {% else %}
+        <circle cx="9" cy="8" r="4"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2 M16 4a4 4 0 0 1 0 8 M18 14a5 5 0 0 1 4 5v2"/>
+      {% endif %}
+    </g>
+{% if on_node %}
+  </g>
+</g>
+{% else %}
+  </svg>
+  {% if icon_only %}<span class="visually-hidden">{{ access.label }}</span>{% else %}{{ access.label }}{% endif %}
+</span>
+{% endif %}
+{% endif %}

@@ -99,8 +99,14 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
         self.client.post(reverse("upload_json"), {"file": fixture})
         workflow_record = JSONData.objects.get(owner=viewer, data__identifier=workflow["identifier"])
         self.assertEqual(workflow_record.data["microstructure"], workflow["microstructure"])
-        for index in range(max(0, 104 - len(examples))):
-            reference = JSONData.objects.create(owner=viewer, data={
+        other = User.objects.create_user(username="relationship-browser-contributor")
+        JSONData.objects.create(owner=other, data={"title": "Inaccessible experiment", "software": "DAMASK"})
+        reference_count = max(0, 104 - len(examples))
+        for index in range(reference_count):
+            is_shared = index in (30, reference_count - 1)
+            is_public = index in (31, reference_count - 2)
+            owner = other if is_shared or index == 31 else viewer
+            reference = JSONData.objects.create(owner=owner, access_type="all" if is_public else "c", data={
                 "title": f"Reference simulation {index}" + (long_name if index == 31 else ""),
                 "identifier": f"reference-{index}",
                 **({"software": "DAMASK", "software_version": "3.1",
@@ -109,6 +115,8 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
                     "total_strain": {"strain_11": [0, .1, .2]},
                     "units": {"Stress": "MPa", "Strain": "1"}} if index < 32 else {}),
             })
+            if is_shared:
+                reference.shared_users.add(viewer)
             if index == 0:
                 derived_graph = f"{reverse('graph')}?object={reference.pk}"
         cases = {"sample": f"{reverse('graph')}?object={sample.pk}",

@@ -1,0 +1,7 @@
+<nav class="graph-scopes" aria-label="{{ scope_label }}">
+  <span>{{ scope_label }}</span>
+  {% for option in scope_options %}
+    {% if option.current %}<strong data-scope="{{ option.key }}" aria-current="page">{{ option.label }}</strong>
+    {% else %}<a data-scope="{{ option.key }}" href="{{ option.url }}"{% if choose_object %} data-graph-url data-keep-node{% endif %}>{{ option.label }}</a>{% endif %}
+  {% endfor %}
+</nav>

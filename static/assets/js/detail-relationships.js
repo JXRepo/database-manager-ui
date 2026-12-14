@@ -352,8 +352,11 @@
   graph.querySelector('#graph-copy-link').addEventListener('click', async () => {
     const url = new URL(location.href);
     if (graph.dataset.object) {
+      // Personal filters depend on the viewer and can exclude a recipient's accessible record.
+      const scope = url.searchParams.get('scope');
       url.search = new URLSearchParams(url.searchParams.get('tab') === 'graph'
         ? {tab: 'graph'} : {object: graph.dataset.object}).toString();
+      if (scope === 'public' || scope === 'all') url.searchParams.set('scope', scope);
       if (graph.dataset.context) url.searchParams.set('graph_context', graph.dataset.context);
     }
     setURLView(url, view);

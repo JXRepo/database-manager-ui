@@ -13,6 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 from .collection_navigation import navigation_fields, read_navigation, with_graph_context
+from .graph_access import SCOPES, includes_record, read_scope, record_access, scoped_objects, scope_options
 from .graph_facets import INDEX_VERSION, RULES
 from .models import GraphFacet
 from .research_collections import accessible_objects
@@ -24,8 +25,12 @@ INVALID = "This graph selection is unavailable. Open the source object and choos
 PENDING = "The graph index is incomplete for this scope. Ask an administrator to finish indexing before comparing records."
 
 
-def add_discovery_links(graph, obj, context):
+def add_discovery_links(graph, obj, context, viewer):
     """Offer the same recorded conditions on the detail tab and in Graph"""
+    graph["nodes"][0]["access"] = record_access(obj, viewer)
+    graph["discovery_scope"] = SCOPES.get(
+        context["graph_scope"], "This workspace" if context["graph_context"] else SCOPES["all"],
+    )
     if obj.graph_index_version != INDEX_VERSION:
         graph["index_pending"] = True
         return
@@ -38,6 +43,8 @@ def add_discovery_links(graph, obj, context):
         if node is None or facet.kind not in RULES:
             continue
         params = {"node": facet.node, "rule": facet.kind}
+        if context["graph_scope"]:
+            params["scope"] = context["graph_scope"]
         if context.get("detail_tab") == "graph":
             params["from"] = "detail"
         if graph["view"] == "detailed":
@@ -66,9 +73,8 @@ def _arguments(params, navigation):
     names = {"node", "rule", "view", "from", "page", "scope", "focus", "pick", "graph_context"}
     if set(params) - names or any(len(params.getlist(k)) != 1 for k in params if k != "pick"):
         raise ValueError(INVALID)
-    scope = params.get("scope", "workspace" if navigation else "all")
-    if (scope not in ({"all", "workspace"} if navigation else {"all"})
-            or params.get("rule") not in RULES or not re.fullmatch(r"relationship-[a-z0-9_-]{1,80}", params.get("node", ""))
+    scope = read_scope(params, workspace=bool(navigation))
+    if (params.get("rule") not in RULES or not re.fullmatch(r"relationship-[a-z0-9_-]{1,80}", params.get("node", ""))
             or params.get("view", "compact") not in {"compact", "detailed"}
             or params.get("from", "graph") not in {"graph", "detail"}):
         raise ValueError(INVALID)
@@ -80,15 +86,21 @@ def _arguments(params, navigation):
     return scope, picks, focus, page
 
 
-def _object(facet, params, token):
+def _object(facet, params, token, viewer, scope):
     summary = facet.record.collection_summary or {}
     pk = facet.record_id
     detail = reverse("json_data_detail", args=[pk])
     base = detail + "?tab=graph" if params.get("from") == "detail" else reverse("graph") + f"?object={pk}"
     if params.get("view") == "detailed":
         base += "&view=detailed"
+    # A private reference can be compared to public matches. Its own graph must
+    # remain reachable even when it falls outside the chosen candidate scope.
+    if scope != "workspace" and (scope != "all" or token) and includes_record(facet.record, viewer, scope):
+        base += "&scope=" + scope
+        detail += "?scope=" + scope
     return {
         "pk": pk, "title": summary.get("title") or f"Data object {pk}",
+        "access": record_access(facet.record, viewer),
         "identifier": summary.get("identifier") or f"Object {pk}", "evidence": facet.evidence,
         "graph_url": with_graph_context(base, token) + f"#{facet.node}-info",
         "detail_url": with_graph_context(detail, token),
@@ -115,7 +127,7 @@ def _context(request, source, candidates, scope, picks, focus, number, navigatio
     # The subquery already enforces access, scope and index version. Repeating it on
     # the outer rows makes SQLite probe every accessible ID for each matching ID.
     results = GraphFacet.objects.filter(pk__in=first).select_related("record").only(
-        "node", "evidence", "record__id", "record__collection_summary",
+        "node", "evidence", "record__id", "record__collection_summary", "record__owner_id", "record__access_type",
     ).order_by("-record__uploaded_at", "-record_id")
     page = Paginator(results, 25).get_page(number)
     current = list(page)
@@ -141,10 +153,16 @@ def _context(request, source, candidates, scope, picks, focus, number, navigatio
             state["focus"] = inspect
         return request.path + "?" + urlencode(state, doseq=True)
 
-    source_row = _object(source, params, token)
+    def scope_url(key):
+        return url(selected=[], on_page=1, within=key)
+
+    workspace_label = ""
+    if navigation:
+        workspace_label = "This collection" if navigation.get("collection") else "This selection"
+    source_row = _object(source, params, token, request.user, scope)
     by_id = {}
     for pk, facet in loaded.items():
-        row = _object(facet, params, token)
+        row = _object(facet, params, token, request.user, scope)
         row.update(selected=pk in picks, inspect_url=url(inspect=pk))
         if pk in picks:
             row["toggle_url"] = url(selected=[item for item in picks if item != pk], inspect=pk)
@@ -173,8 +191,8 @@ def _context(request, source, candidates, scope, picks, focus, number, navigatio
         "differences": list(_differences(source, loaded[active])) if active else [],
         "next_url": url(on_page=page.next_page_number()) if page.has_next() else "",
         "previous_url": url(on_page=page.previous_page_number()) if page.has_previous() else "",
-        "scope_label": "This collection" if navigation and navigation.get("collection") else "This selection",
-        "scope_url": url(selected=[], on_page=1, within="all" if scope == "workspace" else "workspace") if navigation else "",
+        "scope_options": scope_options(scope, scope_url, workspace_label=workspace_label),
+        "all_url": scope_url("all"),
     }
 
 
@@ -198,6 +216,8 @@ def graph_related(request, pk):
                 candidates = candidates.filter(research_collections=navigation["collection"])
             else:
                 candidates = candidates.filter(pk__in=navigation["ids"])
+        else:
+            candidates = scoped_objects(candidates, request.user, scope)
         if obj.graph_index_version != INDEX_VERSION or candidates.exclude(graph_index_version=INDEX_VERSION).exists():
             return render(request, template, {"error": PENDING}, status=503)
         source = GraphFacet.objects.filter(

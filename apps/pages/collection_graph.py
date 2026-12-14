@@ -15,6 +15,7 @@ from django.urls import reverse
 
 from .collection_predicates import COLLECTION_PREDICATES
 from .collection_summary import build_collection_summary
+from .graph_access import record_access
 from .study_comparison import SUMMARY_VERSION, outdated_summary_query
 
 
@@ -78,7 +79,7 @@ class SummaryPreparationBudget:
     prepared_bytes: int = 0
 
 
-def collection_summaries(accessible_queryset, *, prepare_all=False, require_comparison=False, budget=None):
+def collection_summaries(accessible_queryset, *, prepare_all=False, require_comparison=False, budget=None, viewer=None):
     """
     Read cached labels and prepare missing summaries one accessible row at a time
 
@@ -92,6 +93,8 @@ def collection_summaries(accessible_queryset, *, prepare_all=False, require_comp
         Upgrade only the selected records when their comparison projection is outdated.
     budget : SummaryPreparationBudget or None, optional
         Shared request allowance, or a fresh allowance for an independent caller.
+    viewer : User or None, optional
+        Include current visibility labels only for the graph being displayed.
 
     Yields
     ------
@@ -106,7 +109,8 @@ def collection_summaries(accessible_queryset, *, prepare_all=False, require_comp
     budget = budget if budget is not None else SummaryPreparationBudget()
     pending = False
     operator_rows = set()
-    objects = accessible_queryset.only("pk", "collection_summary", "size_bytes").order_by("-uploaded_at", "-pk")
+    fields = ("owner_id", "access_type") if viewer is not None else ()
+    objects = accessible_queryset.only("pk", "collection_summary", "size_bytes", *fields).order_by("-uploaded_at", "-pk")
 
     def needs_preparation(summary):
         """
@@ -198,7 +202,10 @@ def collection_summaries(accessible_queryset, *, prepare_all=False, require_comp
         detail_url = reverse("json_data_detail", args=[obj.pk])
         displayed = summary if require_comparison else {key: value for key, value in summary.items()
                                                         if key not in {"comparison", "parameter_map"}}
-        yield {**displayed, "pk": obj.pk, "detail_url": detail_url, "graph_url": detail_url + "?tab=graph"}
+        row = {**displayed, "pk": obj.pk, "detail_url": detail_url, "graph_url": detail_url + "?tab=graph"}
+        if viewer is not None:
+            row["access"] = record_access(obj, viewer)
+        yield row
     if pending and not prepare_all:
         missing = outdated_summary_query() if require_comparison else Q(collection_summary__isnull=True)
         counts = accessible_queryset.aggregate(
@@ -366,7 +373,8 @@ def _layout(nodes, view, connections):
     }
 
 
-def build_collection_context(accessible_queryset, *, title, base_url, params, manual_relationships=(), summary_budget=None):
+def build_collection_context(accessible_queryset, *, title, base_url, params, viewer=None,
+                             manual_relationships=(), summary_budget=None):
     """
     Prepare a collection graph and comparison rows from currently accessible records
 
@@ -383,6 +391,8 @@ def build_collection_context(accessible_queryset, *, title, base_url, params, ma
         Internal URL for this collection or temporary selection.
     params : QueryDict or dict
         Relationship mode, group and pagination arguments.
+    viewer : User or None, optional
+        Signed in user viewing the graph and its object list.
     manual_relationships : sequence of dict, optional
         Collection annotations with both endpoints already checked for access.
     summary_budget : SummaryPreparationBudget or None, optional
@@ -403,7 +413,7 @@ def build_collection_context(accessible_queryset, *, title, base_url, params, ma
     if mode not in LINK_MODES or (mode == "members" and selected_key):
         raise ValueError("Choose a valid relationship view and group.")
     view = "detailed" if _argument(params, "view", "compact") == "detailed" else "compact"
-    summaries = list(collection_summaries(accessible_queryset, budget=summary_budget))
+    summaries = list(collection_summaries(accessible_queryset, budget=summary_budget, viewer=viewer))
     member_ids = {row["pk"] for row in summaries}
     from .study_workspace import study_parameters
 
@@ -538,6 +548,7 @@ def build_collection_context(accessible_queryset, *, title, base_url, params, ma
                     source_url=row["detail_url"], source_label="View data details",
                 )
                 node["object_pk"] = row["pk"]
+                node["access"] = row.get("access")
                 node["graph_url"] = row["graph_url"]
                 nodes.append(node)
                 for source in ["collection-group-" + group["key"] for group in parents] or [root["id"]]:

@@ -29,6 +29,7 @@
     <section class="graph-object-bar" aria-label="Current data object">
       <div class="graph-current-object">
         <span class="graph-overline">Data object</span>
+        {% include "pages/graph_access.html" with access=current_object.access only %}
         <h2 title="{{ current_object.title|default:current_object.identifier }}">{{ current_object.title|default:current_object.identifier|default:"Untitled data object" }}</h2>
         {% if current_object.identifier %}<p>{{ current_object.identifier }}</p>{% endif %}
       </div>
@@ -47,17 +48,19 @@
       <section class="graph-picker{% if data_object %} graph-picker-with-object{% endif %}" aria-labelledby="graph-picker-heading">
         <div class="graph-picker-heading">
           <h2 id="graph-picker-heading">{% if data_object %}Choose another data object{% else %}Choose a data object{% endif %}</h2>
-          <p>Open a record to explore its metadata and connections.</p>
+          <p>Explore public data, your own uploads and private data shared with you.</p>
         </div>
+        {% include "pages/graph_scope.html" with scope_label="Search within" %}
         <form class="graph-find-form" method="get" action="{% url 'graph' %}">
           <input type="hidden" name="choose" value="1">
+          {% if graph_scope %}<input type="hidden" name="scope" value="{{ graph_scope }}">{% endif %}
           {% if graph_context %}<input type="hidden" name="graph_context" value="{{ graph_context }}">{% endif %}
           {% if data_object %}<input type="hidden" name="object" value="{{ data_object.pk }}">{% endif %}
           <input type="hidden" name="view" value="{{ graph_view_mode }}">
           <label for="graph-query" class="visually-hidden">Find data by title or identifier</label>
           <input class="form-control form-control-sm" type="search" id="graph-query" name="q" value="{{ object_query }}" placeholder="Search title or identifier words">
           <button type="submit" class="btn btn-outline-primary btn-sm">Search</button>
-          {% if object_query %}<a href="{% url 'graph' %}?choose=1{% if data_object %}&amp;object={{ data_object.pk }}{% endif %}{% if graph_view_mode == 'detailed' %}&amp;view=detailed{% endif %}{% if graph_context %}&amp;graph_context={{ graph_context|urlencode }}{% endif %}" class="graph-clear" data-graph-url data-keep-node>Clear</a>{% endif %}
+          {% if object_query %}<a href="{{ clear_url }}" class="graph-clear" data-graph-url data-keep-node>Clear</a>{% endif %}
         </form>
         {% if object_options %}
           <ul class="graph-object-list" aria-label="Available data objects">
@@ -67,6 +70,7 @@
                 <strong title="{{ option.title|default:option.identifier }}">{{ option.title|default:option.identifier|default:"Untitled data object" }}</strong>
                 {% if option.identifier and option.title %}<span>{{ option.identifier }}</span>{% endif %}
               </span>
+              {% include "pages/graph_access.html" with access=option.access only %}
               <span class="graph-option-action">{% if option.pk == data_object.pk %}Current graph{% else %}Open graph{% endif %}</span>
             </a></li>
             {% endfor %}
@@ -79,6 +83,12 @@
           </nav>
         {% elif object_query %}
           <p class="graph-picker-empty">No data objects match these words. Try fewer title or identifier words.</p>
+        {% elif scope == "shared" %}
+          <p class="graph-picker-empty">No private objects have been shared with you.</p>
+        {% elif scope == "public" %}
+          <p class="graph-picker-empty">No public data objects are available.</p>
+        {% elif scope == "mine" %}
+          <p class="graph-picker-empty">You have no data objects yet. <a href="{% url 'upload_json' %}">Upload data</a> to get started.</p>
         {% else %}
           <p class="graph-picker-empty">No accessible data objects are available. <a href="{% url 'upload_json' %}">Upload data</a> to get started.</p>
         {% endif %}
