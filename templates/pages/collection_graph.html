@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% load static %}
-{% block title %}{{ workspace_title }} · Graph{% endblock title %}
+{% block title %}{{ workspace_title }} · {% if collection %}Collections{% else %}Graph{% endif %}{% endblock title %}
 {% block extrastyle %}
 <link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/research-collections.css' %}">
@@ -16,8 +16,8 @@
 <main class="pc-container graph-page collection-page study-page">
   <div class="pc-content">
     <div class="page-header"><div class="page-block">
-      <div class="page-header-title"><h1 class="h5 m-b-10">Graph</h1></div>
-      <ul class="breadcrumb" aria-label="Breadcrumb"><li class="breadcrumb-item"><a href="{% url 'index' %}">Home</a></li><li class="breadcrumb-item"><a href="{% url 'collection_index' %}">Graph</a></li><li class="breadcrumb-item" aria-current="page">{% if collection %}Collection{% else %}Selection{% endif %}</li></ul>
+      <div class="page-header-title"><h1 class="h5 m-b-10">{% if collection %}Collections{% else %}Graph{% endif %}</h1></div>
+      <ul class="breadcrumb" aria-label="Breadcrumb"><li class="breadcrumb-item"><a href="{% url 'index' %}">Home</a></li><li class="breadcrumb-item">{% if collection %}<a href="{% url 'collection_index' %}">Collections</a>{% else %}<a href="{% url 'graph' %}">Graph</a>{% endif %}</li><li class="breadcrumb-item" aria-current="page">{% if collection %}Collection{% else %}Selection{% endif %}</li></ul>
     </div></div>
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% elif message.tags == 'warning' %}alert-warning{% else %}alert-info{% endif %}" role="status">{{ message }}</div>{% endfor %}
     {% if selection_error %}<div class="alert alert-warning" role="alert">{{ selection_error }}{% if graph_error %} <a href="{{ workspace_url }}" id="collection-reset-view">Return to overview</a>{% endif %}</div>{% endif %}
@@ -42,7 +42,7 @@
 
     {% if not summary_preparation or request.method != 'GET' %}
     {% if not collection and selection_token %}
-    <details class="collection-card collection-save-panel" id="collection-save-panel"{% if collection_form.errors or action_error %} open{% endif %}>
+    <details class="collection-card collection-save-panel" id="collection-save-panel"{% if collection_form.errors or action_error or open_save %} open{% endif %}>
       <summary>Save or add selection</summary>
       <p class="collection-save-note">Save these objects as a named collection, or add them to an existing one. Collections are private to you and store membership; data permissions stay the same.</p>
       <div class="collection-save-options">

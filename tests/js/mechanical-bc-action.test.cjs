@@ -5,7 +5,7 @@ const {test,before} = require('node:test');
 let action;
 before(async()=>{
   const tensor=readFileSync(join(__dirname,'../../static/assets/js/mechanical-bc-tensor.js'),'utf8');
-  const source=readFileSync(join(__dirname,'../../static/assets/js/mechanical-bc-action.js'),'utf8').replace(/^import .*;\n/gm,'');
+  const source=readFileSync(join(__dirname,'../../static/assets/js/mechanical-bc-action.js'),'utf8').replace(/^import .*;\r?\n/gm,'');
   action=await import(`data:text/javascript;base64,${Buffer.from(tensor+'\n'+source).toString('base64')}`);
 });
 const shift=(point,values,amount=1)=>action.tensorActionPoint(point,values,new Set(Object.keys(values)),amount);

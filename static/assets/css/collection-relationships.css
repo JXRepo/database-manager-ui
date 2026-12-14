@@ -9,6 +9,22 @@
 .manual-relationship-fields label { display: block; color: #526580; font-size: 12px; margin-bottom: 5px; }
 .manual-relationship-fields select { width: 100%; text-overflow: ellipsis; }
 .manual-relationship-fields select + label { margin-top: 8px; }
+.manual-evidence { grid-column: 1 / -1; }
+.manual-evidence textarea { resize: vertical; }
+.manual-evidence-note { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.manual-evidence-note summary { color: #74519b; }
+.manual-editor-note, .manual-definition { font-size: 11px; color: #74519b; margin: 6px 0; overflow-wrap: anywhere; }
+.manual-definition[hidden] { display: none; }
+#graph-link-editor { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px; }
+#graph-link-editor .manual-relationship-fields { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+#graph-link-editor .manual-relationship-fields label { margin: 0 0 3px; }
+#graph-link-editor .manual-relationship-fields .form-control,
+#graph-link-editor .manual-relationship-fields .form-select { font-size: 12px; padding-block: 4px; }
+#graph-link-editor #manual-relationship-editor { padding-top: 6px; margin-top: 6px; }
+#graph-link-editor .manual-relationship-actions { flex-wrap: wrap; gap: 4px; }
+#graph-link-editor .btn { font-size: 12px; padding-inline: 8px; }
+#graph-link-editor .manual-native-new { display: none; }
+.relationship-inspector:has(#graph-link-tab) .graph-inspector-tabs button { font-size: 12px; padding: 10px 4px; white-space: nowrap; flex: 1 1 auto; }
 .manual-predicate-definitions { margin-top: 10px; font-size: 12px; color: #526580; }
 .manual-predicate-definitions dl { margin: 8px 0; }
 .manual-predicate-definitions dd { margin: 0 0 5px; }

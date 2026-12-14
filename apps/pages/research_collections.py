@@ -3,6 +3,7 @@ Organize accessible records into private research collections
 """
 
 import json
+from urllib.parse import urlencode
 
 from django import forms
 from django.contrib import messages
@@ -177,7 +178,7 @@ def _owned_collection(request, pk, *, lock=False):
     return get_object_or_404(collections, pk=pk)
 
 
-def _index_response(request, *, error="", status=200):
+def _index_response(request, *, error="", status=200, graph_home=False):
     """
     Render the viewer's collections with accessible member counts only
 
@@ -195,14 +196,18 @@ def _index_response(request, *, error="", status=200):
     HttpResponse
         A bounded collection list.
     """
-    query = request.GET.get("q", "").strip()
+    query = request.GET.get("collection_q" if graph_home else "q", "").strip()
     collections = ResearchCollection.objects.filter(owner=request.user).annotate(
         visible_count=Count("members", filter=Q(members__in=accessible_objects(request.user)), distinct=True),
     ).order_by("-updated_at", "-pk")
     if query:
         collections = collections.filter(title__icontains=query)
-    page = Paginator(collections, 25).get_page(request.GET.get("page"))
+    page = Paginator(collections, 25).get_page(request.GET.get("collection_page" if graph_home else "page"))
     return render(request, "pages/collections.html", {
+        "graph_home": graph_home, "index_title": "Graph" if graph_home else "Collections",
+        "index_url": reverse("graph" if graph_home else "collection_index"),
+        "query_name": "collection_q" if graph_home else "q",
+        "page_name": "collection_page" if graph_home else "page",
         "collections": page.object_list, "collection_page": page,
         "collection_query": query, "selection_error": error,
     }, status=status)
@@ -283,6 +288,7 @@ def _workspace_response(request, *, collection=None, token="", form=None, error=
         initial = {}
     context = {
         "collection": collection, "selection_token": token,
+        "open_save": bool(token) and request.GET.getlist("save") == ["1"],
         "collection_form": form if form is not None else CollectionForm(initial=initial),
         "available_collections": ResearchCollection.objects.filter(owner=request.user).only("pk", "title").order_by("title", "pk"),
         "workspace_title": title, "workspace_url": url, "export_url": export_url,
@@ -295,7 +301,7 @@ def _workspace_response(request, *, collection=None, token="", form=None, error=
             from .collection_relationships import accessible_relationships
 
             manual_rows = list(accessible_relationships(request.user, collection).values(
-                "id", "source_id", "target_id", "label", "predicate", "revision",
+                "id", "source_id", "target_id", "label", "predicate", "evidence", "revision",
             ))
         summary_budget = SummaryPreparationBudget()
         graph_options = {"manual_relationships": manual_rows, "summary_budget": summary_budget}
@@ -499,6 +505,10 @@ def selection_create(request):
             raise ValueError(CONTEXT_ERROR)
         navigation = read_navigation(request, data=request.POST)
         ids = _parse_ids(request.POST.getlist("selected_objects"))
+        start = request.POST.get("start")
+        if start is not None and (len(request.POST.getlist("start")) != 1 or navigation is not None
+                                  or start not in {"compare", "curves", "save"} or not 2 <= len(ids) <= 4):
+            raise ValueError("Choose two to four accessible objects for a new comparison or collection.")
         if navigation is not None:
             return _extend_selection(request, navigation, ids)
         token = create_selection(request, ids)
@@ -510,6 +520,12 @@ def selection_create(request):
                 error=str(exc), status=400,
             )
         return _index_response(request, error=str(exc), status=400)
+    if start:
+        base = reverse("selection_detail", args=[token])
+        if start == "save":
+            return redirect(base + "?save=1#collection-save-panel")
+        params = {"panel": "compare", "compare": ",".join(map(str, ids)), "curve_open": int(start == "curves")}
+        return redirect(base + "?" + urlencode(params) + ("#study-curves" if start == "curves" else ""))
     return redirect("selection_detail", token=token)
 
 

@@ -261,16 +261,18 @@ def prune_expired_selections():
     }
     removed = 0
     pending = []
-    for pk, digest in TemporaryGraphSelection.objects.filter(updated_at__lte=cutoff).values_list(
+    # A write during the session snapshot can share the cutoff's clock tick.
+    # Only remove buckets known to predate that snapshot, including at deletion.
+    for pk, digest in TemporaryGraphSelection.objects.filter(updated_at__lt=cutoff).values_list(
         "pk", "session_digest",
     ).iterator(chunk_size=200):
         if digest not in live:
             pending.append(pk)
         if len(pending) == 200:
-            count, _ = TemporaryGraphSelection.objects.filter(pk__in=pending, updated_at__lte=cutoff).delete()
+            count, _ = TemporaryGraphSelection.objects.filter(pk__in=pending, updated_at__lt=cutoff).delete()
             removed += count
             pending = []
     if pending:
-        count, _ = TemporaryGraphSelection.objects.filter(pk__in=pending, updated_at__lte=cutoff).delete()
+        count, _ = TemporaryGraphSelection.objects.filter(pk__in=pending, updated_at__lt=cutoff).delete()
         removed += count
     return cleared, removed

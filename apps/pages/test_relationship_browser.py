@@ -100,10 +100,19 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
         workflow_record = JSONData.objects.get(owner=viewer, data__identifier=workflow["identifier"])
         self.assertEqual(workflow_record.data["microstructure"], workflow["microstructure"])
         for index in range(max(0, 104 - len(examples))):
-            JSONData.objects.create(owner=viewer, data={
-                "title": f"Reference simulation {index}", "identifier": f"reference-{index}",
+            reference = JSONData.objects.create(owner=viewer, data={
+                "title": f"Reference simulation {index}" + (long_name if index == 31 else ""),
+                "identifier": f"reference-{index}",
+                **({"software": "DAMASK", "software_version": "3.1",
+                    "mechanical_BC": [{"loading_type": "force", "loading_mode": "cyclic"}],
+                    "stress": {"stress_" + component: [0, 1, 2] for component in ("11", "22", "33", "12", "13", "23")},
+                    "total_strain": {"strain_11": [0, .1, .2]},
+                    "units": {"Stress": "MPa", "Strain": "1"}} if index < 32 else {}),
             })
+            if index == 0:
+                derived_graph = f"{reverse('graph')}?object={reference.pk}"
         cases = {"sample": f"{reverse('graph')}?object={sample.pk}",
+                 "derived": derived_graph,
                  "long": f"{reverse('graph')}?object={long_record.pk}",
                  "empty": f"{reverse('graph')}?object={empty.pk}",
                  "large": f"{reverse('graph')}?object={large_record.pk}",

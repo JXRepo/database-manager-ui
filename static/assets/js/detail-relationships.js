@@ -24,6 +24,15 @@
   let zoom = 1;
   let focused = false;
   let fitted = false;
+  const branches = !graph.dataset.collection && window.createGraphBranches?.(graph, nodes, edges, layouts, node => {
+    applyLayout();
+    select(node, {move: false});
+    if (node === nodes[0]) fit();
+    else centerSelected();
+    node.focus({preventScroll: true});
+  });
+  const cards = [...nodes, ...svg.querySelectorAll('[data-fold-target]')];
+  const cardId = card => card.dataset.node || card.dataset.foldTarget;
 
   const announce = message => {
     status.hidden = !message;
@@ -41,7 +50,8 @@
     tab.addEventListener('keydown', event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - index;
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + step + tabs.length) % tabs.length;
       showTab(next);
       tabs[next].focus();
     });
@@ -57,7 +67,7 @@
   };
   const emphasize = () => {
     const connected = connectedIds();
-    for (const node of nodes) node.classList.toggle('is-muted', focused && !connected.has(node.dataset.node));
+    for (const card of cards) card.classList.toggle('is-muted', focused && !connected.has(cardId(card)));
     for (const edge of edges) {
       const active = edge.dataset.source === selected.dataset.node || edge.dataset.target === selected.dataset.node;
       edge.classList.toggle('is-active', active);
@@ -104,7 +114,7 @@
     let box = {x: 0, y: 0, width, height};
     if (focused) {
       const ids = connectedIds();
-      const points = nodes.filter(node => ids.has(node.dataset.node)).map(nodePosition);
+      const points = cards.filter(card => ids.has(cardId(card)) && card.style.display !== 'none').map(nodePosition);
       const left = Math.min(...points.map(point => point.x));
       const top = Math.min(...points.map(point => point.y));
       box = {x: left, y: top, width: Math.max(...points.map(point => point.x + point.width)) - left,
@@ -155,11 +165,8 @@
       form.action = action.pathname + action.hash;
     }
   };
-  const showView = (mode, bookmark = true) => {
-    const layout = layouts[mode];
-    view = mode;
-    graph.dataset.view = mode;
-    graph.querySelector('#graph-link-fallback').hidden = true;
+  const applyLayout = () => {
+    const layout = branches ? branches.layout(view) : layouts[view];
     width = layout.width;
     height = layout.height;
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -167,14 +174,22 @@
     svg.setAttribute('height', height);
     for (const node of nodes) {
       const position = layout.positions[node.dataset.node];
+      if (!position) continue;
       node.parentNode.setAttribute('transform', `translate(${position.x} ${position.y})`);
       node.querySelector('rect').setAttribute('height', position.height);
     }
     edges.forEach((edge, index) => {
       edge.setAttribute('d', layout.paths[index]);
       const hit = edge.nextElementSibling;
-      if (hit?.classList.contains('relationship-edge-hit')) hit.setAttribute('d', layout.paths[index]);
+      if (hit?.matches('.relationship-edge-hit, .graph-path-hit')) hit.setAttribute('d', layout.paths[index]);
     });
+    setZoom(zoom);
+  };
+  const showView = (mode, bookmark = true) => {
+    view = mode;
+    graph.dataset.view = mode;
+    graph.querySelector('#graph-link-fallback').hidden = true;
+    applyLayout();
     if (bookmark) {
       const url = new URL(location.href);
       setURLView(url, mode);
@@ -196,7 +211,8 @@
     });
   }
 
-  const select = (node, {bookmark = true, move = true} = {}) => {
+  const select = (node, {bookmark = true, move = true, toggle = false} = {}) => {
+    if (branches && branches.reveal(node, toggle)) applyLayout();
     selected = node;
     for (const item of nodes) {
       if (item === node) item.setAttribute('aria-current', 'true');
@@ -226,12 +242,28 @@
     const node = byId.get(link.getAttribute('href').slice(1, -5));
     if (!node) return;
     event.preventDefault();
-    select(node);
+    select(node, {toggle: link === node});
     node.focus({preventScroll: true});
     if (link.closest('#graph-field-mapping')) {
       graph.querySelector('.graph-workspace').scrollIntoView({block: 'nearest'});
     }
   });
+  if (!graph.dataset.collection) {
+    for (const edge of edges) {
+      const hit = document.createElementNS(svg.namespaceURI, 'path');
+      hit.setAttribute('class', 'graph-path-hit');
+      hit.setAttribute('d', edge.getAttribute('d'));
+      hit.append(edge.querySelector('title').cloneNode(true));
+      hit.addEventListener('click', () => {
+        const node = byId.get(edge.dataset.target);
+        select(node);
+        node.focus({preventScroll: true});
+        const evidence = info.querySelector('.relationship-info-item:not([hidden]) .graph-node-mapping');
+        if (evidence) info.scrollTop += evidence.getBoundingClientRect().top - info.getBoundingClientRect().top - 8;
+      });
+      edge.after(hit);
+    }
+  }
   const restore = () => {
     const requestedViews = new URL(location.href).searchParams.getAll('view');
     const mode = requestedViews.length === 1 && requestedViews[0] === 'detailed' ? 'detailed' : 'compact';
@@ -300,7 +332,7 @@
   });
   let drag = null;
   viewport.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || event.target.closest('[data-node], .relationship-port, [data-manual-id]')) return;
+    if (event.button !== 0 || event.target.closest('[data-node], [data-fold], .graph-path-hit, .relationship-port, [data-manual-id]')) return;
     drag = {x: event.clientX, y: event.clientY, left: viewport.scrollLeft, top: viewport.scrollTop};
     viewport.setPointerCapture(event.pointerId);
     viewport.focus({preventScroll: true});
@@ -347,6 +379,10 @@
   // Export plain SVG text instead of HTML foreignObject labels so PNG and standalone SVG render consistently.
   const exportSVG = () => {
     const clone = svg.cloneNode(true);
+    const {width, height, positions, paths} = layouts[view];
+    clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    clone.setAttribute('width', width);
+    clone.setAttribute('height', height);
     const ns = 'http://www.w3.org/2000/svg';
     clone.setAttribute('xmlns', ns);
     clone.removeAttribute('style');
@@ -361,14 +397,16 @@
     const title = document.createElementNS(ns, 'title');
     title.textContent = `Relationships: ${nodes[0].querySelector('.relationship-label').textContent}`;
     clone.prepend(title);
-    clone.querySelectorAll('.relationship-port, .relationship-draft, .relationship-edge-hit').forEach(element => element.remove());
-    clone.querySelectorAll('.relationship-edge').forEach(edge => {
+    clone.querySelectorAll('.relationship-port, .relationship-draft, .relationship-edge-hit, .graph-path-hit, .graph-fold-card, .graph-fold-count').forEach(element => element.remove());
+    clone.querySelectorAll('.relationship-edge').forEach((edge, index) => {
       const manual = edge.hasAttribute('data-manual-id');
+      edge.setAttribute('d', paths[index]);
+      edge.removeAttribute('style');
       edge.removeAttribute('class');
       edge.removeAttribute('tabindex');
       edge.removeAttribute('role');
       edge.setAttribute('fill', 'none');
-      edge.setAttribute('stroke', manual ? '#8054a8' : '#a3afc2');
+      edge.setAttribute('stroke', manual ? '#8054a8' : edge.dataset.origin === 'Calculated' ? '#c36b10' : '#688ac0');
       edge.setAttribute('stroke-width', manual ? '2.5' : '1.5');
       if (manual) edge.setAttribute('stroke-dasharray', '6 4');
     });
@@ -388,6 +426,11 @@
       return characters.slice(0, low).join('');
     };
     for (const node of clone.querySelectorAll('[data-node]')) {
+      const position = positions[node.dataset.node];
+      node.parentNode.setAttribute('transform', `translate(${position.x} ${position.y})`);
+      node.querySelector('rect').setAttribute('height', position.height);
+      node.removeAttribute('style');
+      node.removeAttribute('aria-expanded');
       const [fill, stroke] = colors[node.dataset.kind] || ['#fff', '#d8e1ec'];
       node.removeAttribute('class');
       node.removeAttribute('href');
@@ -460,8 +503,8 @@
     const button = event.currentTarget;
     button.disabled = true;
     announce(graph.dataset.collection ? 'Preparing the current graph page image…' : 'Preparing the complete graph image…');
-    const exportWidth = width;
-    const exportHeight = height;
+    const exportWidth = layouts[view].width;
+    const exportHeight = layouts[view].height;
     const exportView = view;
     let url;
     try {
@@ -507,10 +550,12 @@
     graph.querySelector(selector).hidden = false;
   }
   graph.querySelector('.graph-native-help').hidden = true;
+  if (branches) applyLayout();
   select(nodeFromHash() || nodes[0], {bookmark: false, move: false});
   search();
   fit();
-  if (nodeFromHash() || (!graph.dataset.fitOverview && zoom < (view === 'detailed' ? 1 : .75))) centerSelected();
+  const initialReadability = view === 'detailed' ? 1 : (branches ? .55 : .75);
+  if (nodeFromHash() || (!graph.dataset.fitOverview && zoom < initialReadability)) centerSelected();
   let lastSize = '';
   new ResizeObserver(() => {
     const size = `${viewport.clientWidth},${viewport.clientHeight}`;

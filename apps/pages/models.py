@@ -1,11 +1,12 @@
 import uuid
 
-from django.db import models, router
+from django.db import connections, models, router, transaction
 from django.contrib.auth.models import User
 from django.core.validators import URLValidator
 
 from apps.dyn_api.metadata_compat import field_value, identifier_lookup
 from .collection_summary import build_collection_summary
+from .graph_facets import INDEX_VERSION
 
 class Product(models.Model):
     """
@@ -55,6 +56,7 @@ class JSONDataQuerySet(models.QuerySet):
         """
         if "data" in kwargs:
             kwargs["collection_summary"] = None
+            kwargs["graph_index_version"] = 0
         return super().update(**kwargs)
 
     def bulk_create(self, objs, batch_size=None, ignore_conflicts=False,
@@ -79,15 +81,28 @@ class JSONDataQuerySet(models.QuerySet):
             Inserted objects returned by Django.
         """
         objs = list(objs)
+        self._for_write = True
+        using = self.db
+        can_index = (not ignore_conflicts and connections[using].features.can_return_rows_from_bulk_insert
+                     and (not update_conflicts or "data" in (update_fields or ())))
+        projections = []
         for obj in objs:
-            obj.collection_summary = build_collection_summary(obj.data)
+            facets = [] if can_index else None
+            obj.collection_summary = build_collection_summary(obj.data, graph_facets=facets)
+            obj.graph_index_version = INDEX_VERSION if can_index else 0
+            projections.append(facets)
         if update_conflicts and update_fields and "data" in update_fields:
-            update_fields = list(dict.fromkeys([*update_fields, "collection_summary"]))
-        return super().bulk_create(
-            objs, batch_size=batch_size, ignore_conflicts=ignore_conflicts,
-            update_conflicts=update_conflicts, update_fields=update_fields,
-            unique_fields=unique_fields,
-        )
+            update_fields = list(dict.fromkeys([*update_fields, "collection_summary", "graph_index_version"]))
+        with transaction.atomic(using=using):
+            records = super().bulk_create(
+                objs, batch_size=batch_size, ignore_conflicts=ignore_conflicts,
+                update_conflicts=update_conflicts, update_fields=update_fields,
+                unique_fields=unique_fields,
+            )
+            if can_index:
+                GraphFacet.store(using, {obj.pk: rows for obj, rows in zip(records, projections)},
+                                 replace=update_conflicts)
+            return records
 
 
 class JSONData(models.Model):
@@ -117,6 +132,7 @@ class JSONData(models.Model):
     owner = models.ForeignKey(User, on_delete=models.CASCADE)
     data = models.JSONField()
     collection_summary = models.JSONField(null=True, blank=True, editable=False)
+    graph_index_version = models.PositiveSmallIntegerField(default=0, db_default=0, editable=False, db_index=True)
     identifier_fingerprint = models.CharField(
         max_length=64, blank=True, default="", db_index=True, editable=False,
     )
@@ -152,14 +168,22 @@ class JSONData(models.Model):
                 fields = {
                     field.attname for field in self._meta.concrete_fields
                     if not field.primary_key and field.attname not in deferred
-                    and field.name != "collection_summary"
+                    and field.name not in {"collection_summary", "graph_index_version"}
                 }
                 kwargs["update_fields"] = fields
         if (fields is None and "data" not in deferred) or (fields and "data" in fields):
             self.identifier_lookup = identifier_lookup(field_value(self.data, "identifier"))
-            self.collection_summary = build_collection_summary(self.data)
+            facets = []
+            self.collection_summary = build_collection_summary(self.data, graph_facets=facets)
+            self.graph_index_version = INDEX_VERSION
             if fields is not None:
-                kwargs["update_fields"] = set(fields) | {"identifier_lookup", "collection_summary"}
+                kwargs["update_fields"] = set(fields) | {"identifier_lookup", "collection_summary", "graph_index_version"}
+            using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+            replace = self.pk is not None
+            with transaction.atomic(using=using):
+                super().save(*args, **kwargs)
+                GraphFacet.store(using, {self.pk: facets}, replace=replace)
+            return
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -172,6 +196,31 @@ class JSONData(models.Model):
             Summary string
         """
         return f"{self.owner.username} - {self.access_type} - {self.id}"
+
+
+class GraphFacet(models.Model):
+    """Keep scalar evidence for one matching rule on one record-local node"""
+
+    record = models.ForeignKey(JSONData, on_delete=models.CASCADE, related_name="graph_facets")
+    node = models.CharField(max_length=100)
+    kind = models.CharField(max_length=20)
+    digest = models.CharField(max_length=64)
+    evidence = models.JSONField()
+
+    class Meta:
+        indexes = [models.Index(fields=("kind", "digest", "record"), name="graph_matching_records")]
+        constraints = [
+            models.UniqueConstraint(fields=("record", "node", "kind"), name="graph_unique_node_rule"),
+        ]
+
+    @classmethod
+    def store(cls, using, projections, *, replace):
+        """Publish the new evidence inside the record write transaction"""
+        facets = cls.objects.using(using)
+        if replace:
+            facets.filter(record_id__in=projections).delete()
+        facets.bulk_create([cls(record_id=pk, **row) for pk, rows in projections.items() for row in rows],
+                           batch_size=500)
 
 
 class ResearchCollection(models.Model):
@@ -229,6 +278,7 @@ class CollectionRelationship(models.Model):
     target = models.ForeignKey(JSONData, on_delete=models.CASCADE, related_name="incoming_collection_relationships")
     label = models.CharField(max_length=120)
     predicate = models.CharField(max_length=64, blank=True, default="")
+    evidence = models.TextField(max_length=1000, blank=True, default="", db_default="")
     revision = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

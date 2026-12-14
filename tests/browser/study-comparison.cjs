@@ -264,6 +264,13 @@ const {join} = require('node:path');
     const detailUrl = await evaluate(`document.querySelector('#collection-object-${cases.baseline}-info .graph-source-link').href`);
     assert.ok(new URL(detailUrl).searchParams.get('graph_context'));
     await navigate(detailUrl);
+    if (!process.env.CHARTJS_TEST_BUNDLE) {
+      assert.ok(await evaluate(`document.querySelector('#plot-status').textContent.includes('CSV')
+        && document.querySelector('#download-plot-btn').disabled
+        && document.querySelector('#x-raw-pre').textContent.includes('0.001')
+        && document.querySelector('#y-raw-pre').textContent.includes('10.123456789')`),
+        'Raw values and CSV remain available when the chart library is blocked');
+    }
     const returnUrl = await evaluate(`document.querySelector('#graph-return-context').href`);
     assert.equal(new URL(returnUrl).searchParams.get('compare'),[cases.baseline,cases.changed,cases.missing,cases.ambiguous].join(','));
     assert.equal(new URL(returnUrl).searchParams.get('differences'),'1',

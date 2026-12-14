@@ -71,6 +71,7 @@ def relationship_editor_context(collection, context, params, form=None):
                 "relationship_id": selected["id"], "revision": selected["revision"],
                 "source": selected["source_id"], "target": selected["target_id"], "label": selected["custom_label"],
                 "predicate": selected.get("predicate", ""),
+                "evidence": selected.get("evidence", ""),
             }
         form = RelationshipForm(initial=initial, choices=choices)
     else:

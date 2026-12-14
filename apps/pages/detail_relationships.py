@@ -7,7 +7,7 @@ import math
 from hashlib import sha256
 from itertools import islice
 
-from apps.dyn_api.metadata_compat import field_name, field_value, unwrap_single_value
+from apps.dyn_api.metadata_compat import MECHANICAL_RESULT_GROUPS, field_name, field_value, unwrap_single_value
 from apps.dyn_api.required_schema import is_empty
 from .graph_vocabulary import NODE_TYPES, RELATIONS
 
@@ -150,7 +150,7 @@ def _geometry(nodes, detailed):
     branches = []
     children = {}
     for node in nodes[1:]:
-        if node["kind"] in ("creator", "software"):
+        if node["kind"] in ("creator", "software", "geometry_origin", "reference"):
             left.append(node)
         elif node["parent"] != nodes[0]["id"]:
             children.setdefault(node["parent"], []).append(node)
@@ -230,6 +230,7 @@ def _layout(nodes, view):
         edges.append({
             "source": parent["id"], "target": node["id"],
             "predicate": node["predicate"],
+            "origin": "Calculated" if node.get("calculated") else "Recorded",
             "label": f'{parent["label"]} → {node["relation"]} → {node["label"]}',
             "path": layout["paths"][index],
         })
@@ -383,6 +384,26 @@ def _add_spatial_context(nodes, root, metadata, original):
         node = _add_node(nodes, "snapshot", f"Snapshot {index + 1}", root["id"], "hasMicrostructureSnapshot",
                          details, key=f"snapshot-{index}", field_path=f"microstructure[{index}]")
         node["snapshot_index"] = index
+
+
+def _unmapped_results(metadata, variables):
+    """Preview unrecognized mechanical fields without assigning physical meaning"""
+    plotted = {variable["field_parts"][:2] for variable in variables if not variable.get("calculated")}
+    for group in MECHANICAL_RESULT_GROUPS:
+        fields = metadata.get(group)
+        if not isinstance(fields, dict):
+            continue
+        for key, value in fields.items():
+            if (group, key) in plotted or is_empty(value):
+                continue
+            path = f"{group}.{key}" if key.isidentifier() else f"{group}[{json.dumps(key, ensure_ascii=False)}]"
+            if isinstance(value, list):
+                preview = _summary(value[:5])
+                if len(value) > 5:
+                    preview += f" (first 5 of {len(value)})"
+            else:
+                preview = _summary(value)
+            yield {"path": path, "preview": preview[:240] + ("…" if len(preview) > 240 else "")}
 
 
 def build_relationship_graph(metadata, plot_variables, view="compact", *, original=None):
@@ -554,4 +575,20 @@ def build_relationship_graph(metadata, plot_variables, view="compact", *, origin
     for parent, variable, unit in series_nodes:
         _add_series_node(nodes, parent, variable, unit)
     _add_spatial_context(nodes, root, metadata, original)
-    return _layout(nodes, view)
+    references = metadata.get("relation")
+    for index, value in enumerate(references if isinstance(references, list) else [references]):
+        if isinstance(value, str) and value.strip():
+            path = f"relation[{index}]" if isinstance(references, list) else "relation"
+            _add_node(nodes, "reference", value.strip(), root["id"], "hasReference",
+                      key=f"reference-{index}", field_path=path)
+
+    inputs = {n["field_path"]: n["id"] for n in nodes if n["kind"] == "series" and n["field_path"]}
+    for node in nodes:
+        if node.get("calculated"):
+            node["input_nodes"] = [{"path": path, "id": inputs[path]}
+                                   for path in node["input_paths"] if path in inputs]
+    graph = _layout(nodes, view)
+    unmapped = list(islice(_unmapped_results(metadata, plot_variables), 21))
+    graph.update(unmapped=unmapped[:20], more_unmapped=len(unmapped) > 20,
+                 has_calculations=any(node.get("calculated") for node in nodes))
+    return graph

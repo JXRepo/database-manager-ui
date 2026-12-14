@@ -172,6 +172,8 @@ const {join} = require('node:path');
     }
 
     await command('Page.enable');
+    // Keep fragment navigation from moving the next pointer target during a click.
+    await command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls:['https://*']});

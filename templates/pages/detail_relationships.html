@@ -1,4 +1,5 @@
 {% load static %}
+{% if not relationship_graph.is_collection %}<script src="{% static 'assets/js/graph-branches.js' %}" defer></script>{% endif %}
 <script src="{% static 'assets/js/detail-relationships.js' %}" defer></script>
 <section class="relationship-panel" id="detail-relationships" aria-label="Graph workspace" data-object="{{ data_object.pk }}" data-context="{{ graph_context }}" data-view="{{ relationship_graph.view }}"{% if relationship_graph.is_collection %} data-collection="true"{% if object_total <= 8 %} data-fit-overview="true"{% endif %} data-context-compact="{{ graph_context_compact }}" data-context-detailed="{{ graph_context_detailed }}" data-export-name="{{ graph_export_name }}"{% if selection_token %} data-temporary="true"{% endif %}{% endif %}>
   <div class="relationship-toolbar">
@@ -23,6 +24,10 @@
     <button type="button" id="graph-fit" title="Fit the visible connections (0)">Fit</button>
     <button type="button" id="graph-center" title="Center and read the selected node">Center node</button>
     <button type="button" id="graph-focus" aria-pressed="false" title="Emphasize this node and its immediate connections">Focus connections</button>
+    {% if not relationship_graph.is_collection %}
+    <button type="button" id="graph-expand-all" hidden>Expand all</button>
+    <button type="button" id="graph-collapse-all" hidden>Collapse all</button>
+    {% endif %}
     {% if manual_editor %}<button type="button" id="graph-draw-connection" aria-pressed="false" hidden>Draw connection</button>{% endif %}
     <details class="graph-download">
       <summary>Download</summary>
@@ -45,13 +50,14 @@
            width="{{ relationship_graph.width }}" height="{{ relationship_graph.height }}"
            role="group" aria-labelledby="relationship-heading">
         <defs>
+          <marker id="relationship-calculated-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#c36b10"></path></marker>
           <marker id="relationship-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#a3afc2"></path>
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#688ac0"></path>
           </marker>
           {% if manual_editor %}<marker id="relationship-manual-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#8054a8"></path></marker>{% endif %}
         </defs>
         {% for edge in relationship_graph.edges %}
-          <path class="relationship-edge{% if edge.manual_id %} relationship-edge-manual{% endif %}" d="{{ edge.path }}" data-source="{{ edge.source }}" data-target="{{ edge.target }}"{% if edge.manual_id %} data-manual-id="{{ edge.manual_id }}" marker-end="url(#relationship-manual-arrow)"{% else %} marker-end="url(#relationship-arrow)"{% endif %}><title>{{ edge.label }}</title></path>
+          <path class="relationship-edge{% if edge.manual_id %} relationship-edge-manual{% endif %}" d="{{ edge.path }}" data-source="{{ edge.source }}" data-target="{{ edge.target }}" data-origin="{{ edge.origin|default:'Recorded' }}"{% if edge.manual_id %} data-manual-id="{{ edge.manual_id }}" marker-end="url(#relationship-manual-arrow)"{% elif edge.origin == 'Calculated' %} marker-end="url(#relationship-calculated-arrow)"{% else %} marker-end="url(#relationship-arrow)"{% endif %}><title>{{ edge.label }}</title></path>
         {% endfor %}
         {% for node in relationship_graph.nodes %}
           <g transform="translate({{ node.x }} {{ node.y }})">
@@ -79,13 +85,27 @@
       </svg>
       </div>
     </div>
-    <p class="graph-navigation-help" id="graph-navigation-help"><span class="graph-native-help">Scroll to explore. Select a node for details.</span><span class="graph-interactive-help" hidden>Drag background to pan · Ctrl + scroll to zoom · + / − / 0 with canvas focused</span></p>
+    <div class="graph-navigation-help" id="graph-navigation-help">
+      <span class="graph-legend">
+        <span>{{ relationship_graph.is_collection|yesno:"Collection,Recorded" }}</span>
+        {% if relationship_graph.has_calculations %}<span class="graph-legend-calculated">Calculated</span>{% endif %}
+        {% if manual_editor.visible_count %}<span class="graph-legend-manual">Manual</span>{% endif %}
+      </span>
+      <span class="graph-native-help">Scroll to explore. Select a node for details.</span>
+      <span class="graph-interactive-help" hidden>Drag to pan · Ctrl + scroll to zoom · + / − / 0 with canvas focused</span>
+    </div>
     </div>
     <aside class="relationship-inspector" aria-labelledby="relationship-info-heading">
       <div class="graph-inspector-tabs" role="tablist" aria-label="Explore graph" hidden>
         <button type="button" id="graph-details-tab" role="tab" aria-selected="true" aria-controls="graph-details">Details</button>
         <button type="button" id="graph-find-tab" role="tab" aria-selected="false" aria-controls="graph-node-browser" tabindex="-1">Find nodes</button>
+        {% if manual_editor.members|length >= 2 %}<button type="button" id="graph-link-tab" role="tab" aria-selected="false" aria-controls="graph-link-editor" tabindex="-1">Link</button>{% endif %}
       </div>
+      {% if manual_editor.members|length >= 2 %}
+      <div id="graph-link-editor" role="tabpanel" aria-labelledby="graph-link-tab" hidden>
+        <p class="manual-editor-note"><span class="manual-relationship-key"></span>Manual · Private to this collection</p>
+      </div>
+      {% endif %}
       <div id="graph-node-browser" role="tabpanel" aria-labelledby="graph-find-tab" hidden>
         <div class="graph-node-filters">
           <label for="graph-node-query">Find a node</label>
@@ -105,18 +125,35 @@
       <div id="graph-details" role="tabpanel" aria-labelledby="graph-details-tab">
       <div class="graph-info-heading"><h2 id="relationship-info-heading">Node details</h2><button type="button" id="graph-copy-link" hidden>Copy link</button></div>
       <input id="graph-link-fallback" class="form-control form-control-sm" type="text" readonly aria-label="Link to selected node" hidden>
+      {% if not relationship_graph.is_collection %}<button type="button" id="graph-collapse-group" hidden>Collapse group</button>{% endif %}
       <div class="relationship-info" aria-label="Relationship details">
       {% for node in relationship_graph.nodes %}
         <section id="{{ node.id }}-info" class="relationship-info-item" aria-labelledby="{{ node.id }}-heading">
           <h6 id="{{ node.id }}-heading"><span>{{ node.category }}</span>{{ node.label }}</h6>
+          {% if node.discover %}
+          <nav class="graph-discover" aria-label="Find related data for {{ node.label }}">
+            <h3>Find related data</h3>
+            {% for option in node.discover %}
+              <a href="{{ option.url }}" data-graph-url>{{ option.label }}<span>{{ option.value }}</span></a>
+            {% endfor %}
+          </nav>
+          {% elif node.kind == "record" and relationship_graph.index_pending %}
+          <p>Find related data will be available after indexing.</p>
+          {% endif %}
           {% if node.details %}
             {% if node.node_type %}<h3 class="graph-attribute-heading">Attributes</h3>{% endif %}
             <dl>{% for item in node.details %}<div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>{% endfor %}</dl>
           {% endif %}
           {% if node.node_type %}
             <div class="graph-node-mapping">
+              {% if node.predicate %}
+              <h3 class="graph-attribute-heading">Why are these connected?</h3>
+              <div class="graph-origin{% if node.calculated %} is-calculated{% endif %}">{% if node.calculated %}Calculated{% else %}Recorded{% endif %} · {{ node.relation }}</div>
+              <a class="graph-node-link" href="#{{ node.parent }}-info">{{ node.parent_label }}</a>
+              {% endif %}
               {% if node.field_path %}<div>Metadata field <code>{{ node.field_path }}</code></div>{% endif %}
-              {% if node.input_paths %}<div>Calculated from {% for path in node.input_paths %}<code>{{ path }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+              {% if node.input_nodes %}<div>Calculated from {% for input in node.input_nodes %}<a class="graph-node-link graph-input-link" href="#{{ input.id }}-info"><code>{{ input.path }}</code></a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+              <p>Von Mises equivalent {% if node.series_key == "stress.equivalent_stress" %}stress{% else %}strain{% endif %} from the six components at each sample index, through the shortest input.</p>{% endif %}
               {% if node.predicate %}<a href="{% url 'graph_vocabulary' %}#{{ node.predicate }}">{{ node.predicate }}</a>
                 <div>{{ node.relation_def.definition }}</div>
               {% else %}<a href="{% url 'graph_vocabulary' %}#{{ node.node_type.term }}">{{ node.node_type.term }}</a>
@@ -135,8 +172,8 @@
           <a class="graph-source-link" href="{{ node.source_url }}">{{ node.source_label }}</a>
           {% if node.graph_url %}<a class="graph-source-link" href="{{ node.graph_url }}">View object graph</a>{% endif %}
           {% elif data_object %}
-          <a class="graph-source-link" href="{{ graph_detail_url }}{% if node.kind == 'output' or node.kind == 'series' %}#data-curves{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}#data-loading{% else %}#data-metadata{% endif %}">{% if node.kind == 'output' or node.kind == 'series' %}View curves and download data{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}View loading details{% else %}View data details{% endif %}</a>
-          {% if node.kind == 'snapshot' %}<a class="graph-source-link" href="{% url 'json_data_export' data_object.pk %}">Download original JSON</a>{% endif %}
+          <a class="graph-source-link" href="{{ graph_detail_url }}{% if node.kind == 'series' %}{% if '?' in graph_detail_url %}&amp;{% else %}?{% endif %}series={{ node.series_key|urlencode }}{% endif %}{% if node.kind == 'output' or node.kind == 'series' %}#data-curves{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}#data-loading{% else %}#data-metadata{% endif %}">{% if node.kind == 'output' or node.kind == 'series' %}View curves and download data{% elif node.kind == 'loading' and relationship_graph.has_loading_details %}View loading details{% else %}View data details{% endif %}</a>
+          {% if node.kind == 'snapshot' or node.kind == 'series' %}<a class="graph-source-link" href="{% url 'json_data_export' data_object.pk %}">Download original JSON</a>{% endif %}
           {% endif %}
         </section>
       {% endfor %}
@@ -149,6 +186,13 @@
     <p class="relationship-empty">No related metadata is available for this object.</p>
   {% endif %}
   {% if data_object and not relationship_graph.is_collection %}
+    {% if relationship_graph.unmapped %}
+    <details class="graph-unmapped">
+      <summary>Unmapped fields ({{ relationship_graph.unmapped|length }}{% if relationship_graph.more_unmapped %}+{% endif %})</summary>
+      <p>These result fields have no recognized plot series. Previews show up to five entries. <a href="{% url 'json_data_export' data_object.pk %}">Download original JSON</a></p>
+      <dl>{% for field in relationship_graph.unmapped %}<div><dt>{{ field.path }}</dt><dd>{{ field.preview }}</dd></div>{% endfor %}</dl>
+    </details>
+    {% endif %}
     <div class="graph-model-tools">
       <a class="graph-semantic-download" href="{% url 'object_knowledge_graph' data_object.pk %}">Object graph (JSON-LD)</a>
       <details id="graph-field-mapping">

@@ -1,0 +1,147 @@
+{% extends "layouts/base.html" %}
+{% load static %}
+{% block title %}Related data · Graph{% endblock title %}
+{% block extrastyle %}
+<link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">
+<link rel="stylesheet" href="{% static 'assets/css/graph-related.css' %}">
+{% endblock extrastyle %}
+{% block content %}
+<main class="pc-container graph-page">
+  <div class="pc-content">
+    <div class="page-header"><div class="page-block">
+      <div class="page-header-title"><h1 class="h5 m-b-10">Related data</h1></div>
+      <ul class="breadcrumb" aria-label="Breadcrumb">
+        <li class="breadcrumb-item"><a href="{% url 'index' %}">Home</a></li>
+        <li class="breadcrumb-item"><a href="{% url 'graph' %}">Graph</a></li>
+        <li class="breadcrumb-item" aria-current="page">Related data</li>
+      </ul>
+    </div></div>
+    {% include "pages/collection_navigation.html" %}
+    {% if error %}
+    <div class="alert alert-warning" role="alert">{{ error }} <a href="{% url 'graph' %}">Open Graph</a></div>
+    {% else %}
+    <section class="relationship-panel related-panel" id="related-graph" aria-labelledby="related-title">
+      <div class="relationship-toolbar">
+        <a href="{{ source.graph_url }}" id="related-back">← Back to object</a>
+        <h2 id="related-title">{{ rule }}</h2>
+        <span class="relationship-count">{{ match_count }} matching object{{ match_count|pluralize }}</span>
+        {% if scope_url %}
+        <nav class="graph-view-modes" aria-label="Search scope">
+          {% if scope == 'workspace' %}<span aria-current="page">{{ scope_label }}</span><a href="{{ scope_url }}">All accessible data</a>
+          {% else %}<a href="{{ scope_url }}">{{ scope_label }}</a><span aria-current="page">All accessible data</span>{% endif %}
+        </nav>
+        {% else %}<span class="relationship-readonly">All accessible data</span>{% endif %}
+      </div>
+      {% if match_count %}
+      <div class="related-workspace">
+        <div class="related-canvas">
+          <div class="related-layout">
+            <svg viewBox="0 0 100 {{ span }}" preserveAspectRatio="none" aria-hidden="true">
+              <path class="match-path" d="M 27 {{ slots }} H 35"/>
+              {% for row in drawn %}
+                <a href="{{ row.inspect_url }}#related-graph" tabindex="-1">
+                  <title>Field match · {{ row.title }} · {{ row.identifier }}</title>
+                  <path class="match-path{% if inspected.pk == row.pk %} current{% endif %}" d="M 60 {{ slots }} C 64 {{ slots }} 64 {{ row.y }} 68 {{ row.y }}"/>
+                  <path class="match-hit" d="M 60 {{ slots }} C 64 {{ slots }} 64 {{ row.y }} 68 {{ row.y }}"/>
+                </a>
+              {% endfor %}
+              {% if extra %}<path class="match-path" d="M 60 {{ slots }} C 64 {{ slots }} 64 {{ span|add:'-1' }} 68 {{ span|add:'-1' }}"/>{% endif %}
+            </svg>
+            <a class="related-card match-source" title="{{ source.title }}" href="{{ source.graph_url }}">
+              <small>Source object</small><strong>{{ source.title }}</strong><span>{{ source.identifier }}</span>
+            </a>
+            <div class="related-card match-value" title="{{ match_label }}">
+              <small>{{ rule }}</small><strong>{{ match_label }}</strong>
+            </div>
+            <div class="related-neighbours">
+              {% for row in drawn %}
+                <a class="related-card match-candidate" data-match="{{ row.pk }}" title="{{ row.title }} · {{ row.identifier }}" href="{{ row.inspect_url }}#related-graph"{% if inspected.pk == row.pk %} aria-current="true"{% endif %}>
+                  <small>{% if row.selected %}✓ Selected{% else %}Field match{% endif %}<span>{{ row.identifier }}</span></small>
+                  <strong>{{ row.title }}</strong>
+                </a>
+              {% endfor %}
+              {% if extra %}<a href="#related-list" class="related-more">{{ extra }} more · View list</a>{% endif %}
+            </div>
+          </div>
+          <p class="graph-navigation-help"><span class="match-sample"></span>Field match only. Shared values do not establish equivalence or derivation.</p>
+        </div>
+        <aside class="related-evidence" aria-labelledby="related-evidence-heading">
+          <h3 id="related-evidence-heading">Why are these connected?</h3>
+          <p>{{ rule_text }}</p>
+          <div class="match-actions">
+            {% if inspected.toggle_url %}<a class="btn btn-primary btn-sm" id="related-pick" href="{{ inspected.toggle_url }}#related-graph">{% if inspected.selected %}Remove from selection{% else %}Add to selection{% endif %}</a>{% endif %}
+            <a class="btn btn-outline-primary btn-sm" href="{{ inspected.graph_url }}" id="related-explore">Explore object</a>
+          </div>
+          <dl class="match-proof">
+            <dt>Source · {{ source.identifier }}{% if source.title|length > 78 %}<details><summary>{{ source.title|truncatechars:72 }}</summary>{{ source.title }}</details>{% else %}<div>{{ source.title }}</div>{% endif %}</dt>
+            {% for item in source.evidence %}<dd><code>{{ item.path }}</code><span>{{ item.value }}</span></dd>{% endfor %}
+            <dt>Match · {{ inspected.identifier }}{% if inspected.title|length > 78 %}<details><summary>{{ inspected.title|truncatechars:72 }}</summary>{{ inspected.title }}</details>{% else %}<div>{{ inspected.title }}</div>{% endif %}</dt>
+            {% for item in inspected.evidence %}<dd><code>{{ item.path }}</code><span>{{ item.value }}</span></dd>{% endfor %}
+          </dl>
+          <a href="{{ inspected.detail_url }}">View matched data details</a>
+          <h4>Recorded differences</h4>
+          {% if differences %}
+          <table><thead><tr><th>Field</th><th>Source</th><th>Match</th></tr></thead><tbody>
+            {% for diff in differences %}<tr><th>{{ diff.label }}</th><td>{{ diff.left }}</td><td>{{ diff.right }}</td></tr>{% endfor %}
+          </tbody></table>
+          {% else %}<p>No differences found in the shared summary fields. Compare the records to inspect more fields.</p>{% endif %}
+          <p>Paths use MiMeDat compatibility names and positions starting at zero. Each object shows its first matching entry.</p>
+        </aside>
+      </div>
+      <form class="related-selection" method="post" action="{% url 'graph_selection_create' %}">
+        {% csrf_token %}
+        <div class="related-picked">
+          <strong>{{ chosen|length }} of 4 selected</strong>
+          {% for row in chosen %}
+            <input type="hidden" name="selected_objects" value="{{ row.pk }}">
+            {% if forloop.first %}<span title="{{ row.title }} · {{ row.identifier }}">Source · {{ row.identifier }}</span>
+            {% else %}<a href="{{ row.toggle_url }}#related-graph" title="Remove {{ row.title }} · {{ row.identifier }}" aria-label="Remove {{ row.title }} · {{ row.identifier }}"><span>{{ row.identifier }}</span> ×</a>{% endif %}
+          {% endfor %}
+          {% if chosen|length == 1 %}<small>Add a match to compare with the source.</small>{% endif %}
+        </div>
+        <div class="match-actions">
+          <button type="submit" class="btn btn-primary btn-sm" name="start" value="compare"{% if chosen|length < 2 %} disabled{% endif %}>Compare</button>
+          <button type="submit" class="btn btn-outline-primary btn-sm" name="start" value="curves"{% if chosen|length < 2 %} disabled{% endif %}>View curves</button>
+          <button type="submit" class="btn btn-outline-secondary btn-sm" name="start" value="save"{% if chosen|length < 2 %} disabled{% endif %}>Save as collection</button>
+        </div>
+      </form>
+      {% else %}
+      <div class="related-empty">
+        <h3>No other objects match this field</h3>
+        <p>{{ rule }} · {{ match_label }}</p><p>{{ rule_text }}</p>
+        {% if scope == 'workspace' %}<a href="{{ scope_url }}">Search all accessible data</a>{% else %}<a href="{{ source.graph_url }}">Choose another field on the object graph</a>{% endif %}
+      </div>
+      {% endif %}
+    </section>
+    {% if rows %}
+    <section class="relationship-panel related-panel" id="related-list" aria-labelledby="related-list-heading">
+      <div class="relationship-toolbar">
+        <h2 id="related-list-heading">Matching objects</h2>
+        <span class="relationship-count">{{ page.start_index }} to {{ page.end_index }} of {{ match_count }}</span>
+        <a href="#related-graph">Back to graph</a>
+      </div>
+      <table class="related-table">
+        <thead><tr><th>Data object</th><th>Matching fields</th><th>Selection</th></tr></thead>
+        <tbody>
+        {% for row in rows %}
+          <tr{% if row.pk == inspected.pk %} class="is-current"{% endif %}>
+            <td><a href="{{ row.inspect_url }}#related-graph">{{ row.title }}</a><small>{{ row.identifier }}</small></td>
+            <td>{% for field in row.evidence %}<div><code>{{ field.path }}</code> {{ field.value }}</div>{% endfor %}</td>
+            <td>{% if row.toggle_url %}<a href="{{ row.toggle_url }}#related-graph">{% if row.selected %}Remove{% else %}Add to selection{% endif %}</a>{% else %}Selection full{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% if previous_url or next_url %}
+      <nav class="graph-object-pages" aria-label="Matching objects">
+        <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        {% if previous_url %}<a href="{{ previous_url }}#related-list">Previous</a>{% endif %}
+        {% if next_url %}<a href="{{ next_url }}#related-list">Next</a>{% endif %}
+      </nav>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% endif %}
+  </div>
+</main>
+{% endblock content %}

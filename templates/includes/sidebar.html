@@ -75,10 +75,17 @@
           </a>
         </li>
 
-        <li class="pc-item{% if request.path|slice:':7' == '/graph/' %} active{% endif %}">
-          <a href="{% url 'graph' %}" class="pc-link"{% if request.path|slice:':7' == '/graph/' %} aria-current="page"{% endif %}>
+        {% url 'collection_index' as collections_url %}
+        <li class="pc-item{% if request.path|slice:':7' == '/graph/' and collections_url not in request.path %} active{% endif %}">
+          <a href="{% url 'graph' %}" class="pc-link"{% if request.path|slice:':7' == '/graph/' and collections_url not in request.path %} aria-current="page"{% endif %}>
             <span class="pc-micon"><i data-feather="git-branch"></i></span>
             <span class="pc-mtext">Graph</span>
+          </a>
+        </li>
+        <li class="pc-item{% if collections_url in request.path %} active{% endif %}">
+          <a href="{{ collections_url }}" class="pc-link"{% if collections_url in request.path %} aria-current="page"{% endif %}>
+            <span class="pc-micon"><i data-feather="folder"></i></span>
+            <span class="pc-mtext">Collections</span>
           </a>
         </li>
 

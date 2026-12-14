@@ -2313,7 +2313,7 @@ def json_data_list_view(request):
         .filter(owner=request.user)
         .select_related("owner")
         .prefetch_related("shared_users")
-        .order_by("-uploaded_at")
+        .order_by("-uploaded_at", "-pk")
     )
     filtered = filter_my_data_objects(data_objects, request.GET)
     prepared_objects = [_prepare_list_object(obj) for obj in filtered.pop("data_objects")]
@@ -4548,8 +4548,10 @@ def json_data_detail_view(request, pk):
     )
     if context["detail_tab"] == "graph":
         from .detail_relationships import build_relationship_graph
+        from .graph_related import add_discovery_links
 
         graph = build_relationship_graph(metadata, plot_variables, view=view, original=obj.data)
+        add_discovery_links(graph, obj, context)
         graph["has_loading_details"] = any(item["is_defined"] for item in mechanical_bc_items)
         context["relationship_graph"] = graph
         context["graph_compact_url"] = with_graph_context(

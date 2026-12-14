@@ -3,6 +3,7 @@ Check collection ownership, complete selection validation and permission changes
 """
 
 import json
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -359,7 +360,10 @@ class ResearchCollectionTests(TestCase):
         original = list(JSONData.objects.order_by("pk").values("pk", "owner_id", "data", "access_type"))
         revoked.shared_users.clear()
         original_shares = list(JSONData.shared_users.through.objects.order_by("pk").values())
-        response = self.client.post(reverse("collection_cleanup", args=[collection.pk]), {"selected_objects": [self.owned.pk, self.public.pk]})
+        with patch("django.utils.timezone.now", return_value=collection.created_at + timedelta(seconds=1)):
+            response = self.client.post(reverse("collection_cleanup", args=[collection.pk]), {
+                "selected_objects": [self.owned.pk, self.public.pk],
+            })
         self.assertEqual(response.status_code, 302)
         self.assertEqual(set(collection.members.values_list("pk", flat=True)), {self.owned.pk, self.public.pk, self.shared.pk})
         self.assertEqual(list(JSONData.objects.order_by("pk").values("pk", "owner_id", "data", "access_type")), original)

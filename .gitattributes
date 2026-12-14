@@ -1,0 +1,2 @@
+# Preserve the exact bytes covered by the pinned MiMeDat checksums.
+apps/dyn_api/schemas/*.json text eol=lf

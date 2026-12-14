@@ -62,7 +62,7 @@ describe('whole RVE tensor panel in Chromium', {timeout: 30000}, () => {
       browser.kill('SIGTERM');
       await exited;
     }
-    if (profile) rmSync(profile, {recursive: true, force: true});
+    if (profile) rmSync(profile, {recursive: true, force: true, maxRetries: 5});
   });
 
   async function page(t, items, units = {Stress: 'MPa', Strain: 1}) {
@@ -79,7 +79,7 @@ describe('whole RVE tensor panel in Chromium', {timeout: 30000}, () => {
     const panelHTML = template.match(/<section class="bc-tensor-panel"[\s\S]*?<\/section>/)[0];
     const pure = readFileSync(join(root, 'static/assets/js/mechanical-bc-tensor.js'), 'utf8').replaceAll('export ', '');
     const panel = readFileSync(join(root, 'static/assets/js/mechanical-bc-tensor-panel.js'), 'utf8')
-      .replace(/^import .*;\n/gm, '').replaceAll('export ', '');
+      .replace(/^import .*;\r?\n/gm, '').replaceAll('export ', '');
     await evaluate(`document.body.innerHTML = ${JSON.stringify(panelHTML)}; ${pure}\n${panel}
       window.supplied = ${JSON.stringify(items)};
       window.original = JSON.stringify(supplied);

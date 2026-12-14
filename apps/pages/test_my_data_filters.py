@@ -162,6 +162,8 @@ class MyDataFilterTests(TestCase):
         """
         Keep default ordering and make the clear link remove every condition
         """
+        # A batch of uploads can share a timestamp on a desktop clock.
+        JSONData.objects.filter(owner=self.owner).update(uploaded_at=self.public.uploaded_at)
         response = self.client.get(reverse("json_data_list"), {"software": "abaqus"})
         self.assertContains(response, f'href="{reverse("json_data_list")}"')
         response = self.client.get(reverse("json_data_list"))

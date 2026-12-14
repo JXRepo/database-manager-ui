@@ -145,6 +145,45 @@ class CollectionRelationshipTests(TestCase):
         self.assertEqual(CollectionRelationship.objects.get().source_id, self.public.pk)
         self.assertEqual(CollectionRelationship.objects.get().target_id, self.shared.pk)
 
+    def test_manual_provenance_note_is_private_versioned_and_never_automatically_asserted(self):
+        uri = "http://www.w3.org/ns/prov#wasDerivedFrom"
+        note = "Job 124 used the recorded geometry.\nSee <source file>."
+        created = self.save(label="", predicate=uri, evidence=note, target=self.shared.pk)
+        self.assertEqual(created.status_code, 200)
+        saved = created.json()["relationship"]
+        self.assertEqual((saved["label"], saved["evidence"]), ("Is derived from", note))
+        page = reverse("collection_detail", args=[self.collection.pk])
+        view = self.client.get(page, {"links": "members", "edge": saved["id"]})
+        self.assertEqual(view.context["manual_editor"]["form"]["evidence"].value(), note)
+        self.assertContains(view, "See &lt;source file&gt;.")
+        self.assertContains(view, "prov:wasDerivedFrom")
+        self.assertContains(self.client.get(reverse("graph_vocabulary")), uri)
+        export = reverse("collection_relationship_export", args=[self.collection.pk])
+        self.assertEqual(self.client.get(export).json()["relationships"][0]["evidence"], note)
+        typed = self.client.get(export + "?format=jsonld").json()
+        self.assertEqual(typed["@context"]["prov"], "http://www.w3.org/ns/prov#")
+        self.assertEqual(typed["@graph"][0]["prov:wasDerivedFrom"],
+                         [{"@id": "http://testserver" + reverse("json_data_detail", args=[self.shared.pk])}])
+        self.assertNotIn("Job 124", str(typed))
+        self.assertNotContains(self.client.get(reverse("object_knowledge_graph", args=[self.source.pk])), "prov:wasDerivedFrom")
+        edit = {"relationship_id": saved["id"], "target": self.shared.pk, "revision": 1}
+        self.assertEqual(self.save(**edit, label="Uses previous geometry").json()["relationship"]["evidence"], note)
+        self.assertEqual(self.save(**edit, evidence="stale").status_code, 409)
+        self.shared.shared_users.remove(self.owner)
+        self.assertNotContains(self.client.get(page, {"panel": "explore"}), "Job 124")
+        self.assertEqual(self.client.get(export).json()["relationships"], [])
+        self.assertNotIn("prov", self.client.get(export + "?format=jsonld").json()["@context"])
+
+    def test_note_validation_clearing_and_free_text(self):
+        for value in (["first", "second"], "x" * 1001, "null\x00byte"):
+            self.assertEqual(self.save(evidence=value).status_code, 400)
+        row = self.save(label="Is derived from", evidence="A note").json()["relationship"]
+        self.assertEqual(row["predicate"], "")
+        updated = self.save(relationship_id=row["id"], revision=1, evidence="")
+        self.assertEqual(updated.json()["relationship"]["evidence"], "")
+        export = reverse("collection_relationship_export", args=[self.collection.pk])
+        self.assertNotIn("evidence", self.client.get(export).json()["relationships"][0])
+
     def test_explicit_predicates_survive_legacy_edits_and_export(self):
         """Distinguish a standard assertion from a free annotation with the same wording"""
         uri = "http://purl.org/dc/terms/references"

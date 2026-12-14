@@ -2,7 +2,7 @@
 
 ## Collections and temporary selections
 
-- Graph starts with private research collections beside Charts; Search and My Data can open selected accessible objects, and detail pages offer Details / Graph navigation plus the standalone object workspace
+- Graph starts with an accessible object search and links to Explore relationships for saved collections. Collections opens its own list and starts each collection at the parameter map. Search and My Data can open selections. Keep the detail Graph tab and standalone workspace on the same mapping and inspector
 - ResearchCollection stores owner, title, description and member references without changing raw JSON or object permissions; an object may belong to multiple collections, and deleting a collection never deletes its objects
 - Temporary selections retain at most 500 objects and eight session entries; saved collections hold at most 1,000 members; all selection mutations validate the entire request and reject invalid or unavailable objects without partial changes
 - Temporary selection membership is authoritative in an owner/session-bound database bucket; serialize creation and append, retain explicit creation order across PostgreSQL JSONB, and never let later Django session saves overwrite it. Adopt legacy session entries once on an explicit mutation and retain expiry markers while the underlying session is live
@@ -12,16 +12,24 @@
 - Collection graphs distinguish declared top-level relation strings from software and phase name groups; recognize explicit DOI spelling variants, retain case-sensitive other references, and never infer shared scientific identity or dependency from matching labels
 - Keep collection group and member views bounded to 25 entries with missing-metadata groups, exact accessible counts, preserved navigation and a compact supplied-metadata table; single-object graph links open the detail Graph tab
 - Automatically expand collection overviews of at most eight accessible objects only within a 25-node budget; show each object once with every actual group edge, default to Members when references are absent, and preserve explicit grouping choices
-- Keep Save or add selection collapsed unless a form/action error needs attention; Select more data and Select from My Data append directly to the current collection or same temporary selection, deduplicating and rechecking access and limits without partial changes
+- Keep Save or add selection collapsed unless the user chooses Save as collection or a form error needs attention. Select more data and Select from My Data append directly to the current collection or same temporary selection, deduplicating and rechecking access and limits without partial changes
 - Carry a signed user-bound graph_context through selection filters, Clear, object Details/Graph, standalone graphs and copied links; restore group, group page, member page and current presentation, reject invalid continuation POSTs, and never expose another user's collection title
 - Collection JSON export streams accessible original records; temporary selection export rejects stale selections instead of silently exporting a partial set; collection image exports explicitly cover the current page and view
 - Collection graphs use internal scalar JSONData.collection_summary projections; refresh on data saves/bulk insertion, invalidate direct/bulk raw-data updates, and exclude stale projections from implicit deferred data saves. Apply current access rules before every summary read and keep original JSON/exports unchanged
 - Prewarm legacy summaries during deployment in restartable batches. Web fallback checks at most 25 missing records and 16 MiB of actual database JSON bytes with a one-second boundary check, shows real preparation progress without a partial graph, stops automatic requests on failure, and requires operator preparation for unknown/oversized records
 - Metadata-derived graph connections remain read only and use the shared metadata compatibility view; retain original JSON and exports and never infer scientific relationships
 
+## Related data
+
+- Start from a recorded field on an accessible object. Resolve its current value on the server. Apply current access before matching, counting, paging, inspecting and creating a new selection. Default to the bound collection or temporary selection when present and allow an explicit switch to all accessible data
+- Match only supported scalar evidence. Use the same entry for loading type and mode, the same model family for model names, a single software label for exact version matching and a single creator for a verified ORCID format. Restrict state ID matches to explicit undeformed grids and valid recorded IDs. Omit conflicting and incomplete evidence
+- Show paths and values for both records, the matching rule and available summary differences. Dotted links have no direction. Never promote matches to scientific assertions, manual relationships or object graph exports
+- Count each matching object once, show at most five neighbours and page the list by 25. Preserve picks across pages. Compare, View curves and Save as collection start a new temporary selection of two to four accessible objects with the source as reference
+- Keep indexed fields separate from raw data. Refresh on save and bulk insertion, invalidate on direct data updates, and rebuild legacy projections with `backfill_graph_facets --all`. Never present a partial match count while an accessible record in scope awaits indexing
+
 ## Manual relationships
 
-- Owners may explicitly select a Dublin Core predicate for a directed assertion. Retain free-text annotations and legacy data, and apply both endpoints' current access to every export. Typed JSON-LD uses the same object identifiers as single-object JSON-LD.
+- Owners can choose a Dublin Core predicate or `prov:wasDerivedFrom` for a directed assertion and supply up to 1,000 characters of evidence in the Link tab or native form. Keep custom labels, existing links and legacy edits intact. Export evidence in private relationship JSON only. Typed JSON-LD uses the same object identifiers as each object graph and includes only explicit typed assertions
 
 - Saved private collections support explicitly user-entered directed relationships between currently accessible members; keep these annotations in CollectionRelationship, distinguish them with Manual labels and dashed arrows, and never modify uploaded JSON
 - Manual relationship saves and deletes require POST, CSRF, collection ownership, current access and membership for both old and new endpoints, a collection transaction lock, and matching revisions for existing links; stale writes return 409 without overwriting
@@ -35,6 +43,7 @@
 
 - Use the graph vocabulary to map each object's recorded workflow metadata to node types, directed predicates and attributes. Identify project terms and adopted standard terms. Keep record-local identities even when two labels match. Each supplied or calculated result series is one node with ordered samples as attributes. The page shows a bounded preview and the permission-checked **Object graph (JSON-LD)** download includes complete samples.
 - Map supplied geometry-generation metadata under `origin` separately from simulation software. Represent supplied `microstructure` snapshots in array order with their own field paths. Keep full grain and voxel arrays available in the original JSON and restrict state relationships to explicitly recorded evidence.
+- Map declared references as individual entries. Fold repeated branches for the overview, reveal deep links and node search hits, and keep every entry in image and semantic downloads. Selecting an edge explains the connection and links calculated equivalents to all six inputs. Link series to the matching detail plot variable. Keep previews of unmapped result fields bounded and preserve the original keys without guessing scientific meanings
 
 - Graph selection and direct URLs enforce the same owner, public and explicit share permissions as details; reject malformed or repeated object selections without falling back to another record
 - Keep the standalone object chooser at graph/?choose=1 as one searchable list with direct record links and 25 objects per page; avoid duplicate selection cards or an oversized welcome panel, search title and identifier with the shared whole word matcher, and retain the current graph while browsing choices

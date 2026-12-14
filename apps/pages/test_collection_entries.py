@@ -4,7 +4,7 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import JSONData
+from .models import JSONData, ResearchCollection
 
 
 class CollectionEntryTests(TestCase):
@@ -38,6 +38,19 @@ class CollectionEntryTests(TestCase):
         """
         self.client.force_login(self.owner)
 
+    def test_graph_starts_with_an_object_or_a_collection_in_explore_mode(self):
+        study = ResearchCollection.objects.create(owner=self.owner, title="Working group")
+        study.members.add(self.record)
+        ResearchCollection.objects.create(owner=self.reader, title="Another private study")
+        home = self.client.get(reverse("graph"))
+        self.assertContains(home, 'id="graph-start-query"')
+        self.assertContains(home, f'href="/graph/collections/{study.pk}/?panel=explore"')
+        self.assertNotContains(home, "Another private study")
+        self.assertContains(home, 'href="/graph/collections/"')
+        collections = self.client.get(reverse("collection_index"))
+        self.assertContains(collections, f'href="/graph/collections/{study.pk}/?panel=map"')
+        self.assertNotContains(collections, 'id="graph-start-query"')
+
     def test_list_selection_buttons_work_without_javascript(self):
         """
         Submit displayed selections through the existing CSRF protected forms
@@ -62,6 +75,34 @@ class CollectionEntryTests(TestCase):
                 self.assertNotIn("disabled", button.group())
                 self.assertContains(response, 'name="csrfmiddlewaretoken"')
                 self.assertContains(response, 'name="selected_objects"')
+
+    def test_graph_shows_references_and_unmapped_result_previews_without_guessing(self):
+        data = {"relation": ["10.1000/a", "A related run"],
+                "stress": {"S11": ["2.3000000", 1, 0, 0, 4, 86753099]},
+                "total_strain": {"strain_11": [1, 2], "Ep11": [0, 1]}}
+        obj = JSONData.objects.create(owner=self.owner, data=data)
+        for url in (f"/graph/?object={obj.pk}", reverse("json_data_detail", args=[obj.pk]) + "?tab=graph"):
+            page = self.client.get(url)
+            graph = page.context["relationship_graph"]
+            refs = [(n["label"], n["field_path"]) for n in graph["nodes"] if n["kind"] == "reference"]
+            self.assertEqual(refs, [("10.1000/a", "relation[0]"), ("A related run", "relation[1]")])
+            self.assertContains(page, "Unmapped fields")
+            self.assertContains(page, "2.3000000")
+            self.assertNotContains(page, "86753099")
+            self.assertEqual([n["label"] for n in graph["nodes"] if n["kind"] == "series"], ["strain_11"])
+            self.assertContains(page, "series=total_strain.strain_11#data-curves")
+        export = self.client.get(reverse("object_knowledge_graph", args=[obj.pk])).json()["@graph"]
+        self.assertEqual(len(export[0]["hasReference"]), 2)
+        self.assertEqual(self.client.get(reverse("json_data_export", args=[obj.pk])).json(), data)
+
+    def test_calculated_equivalent_links_to_each_input(self):
+        obj = JSONData.objects.create(owner=self.owner, data={
+            "stress": {"stress_" + component: [0, 1] for component in ("11", "22", "33", "12", "13", "23")},
+        })
+        graph = self.client.get(f"/graph/?object={obj.pk}").context["relationship_graph"]
+        calculated = next(node for node in graph["nodes"] if node.get("calculated"))
+        self.assertEqual([source["id"] for source in calculated.get("input_nodes", [])],
+                         [f"relationship-series-stress-stress_{n}" for n in ("11", "22", "33", "12", "13", "23")])
 
     def test_collection_success_messages_show_on_the_destination_once(self):
         """

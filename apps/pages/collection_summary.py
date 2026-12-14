@@ -139,7 +139,7 @@ def _version_text(value):
     return "; ".join(versions)
 
 
-def build_collection_summary(raw_data):
+def build_collection_summary(raw_data, *, graph_facets=None):
     """
     Extract supplied collection labels without retaining raw mechanical arrays
 
@@ -147,6 +147,8 @@ def build_collection_summary(raw_data):
     ----------
     raw_data : object
         Original JSON metadata whose keys and values remain unchanged.
+    graph_facets : list or None
+        Optional output for graph indexing during the same metadata traversal.
 
     Returns
     -------
@@ -155,6 +157,10 @@ def build_collection_summary(raw_data):
     """
     conflicts = []
     data = metadata_view(raw_data, conflicts=conflicts)
+    if graph_facets is not None:
+        from .graph_facets import extract_facets
+
+        graph_facets.extend(extract_facets(data, conflicts, raw_data))
     comparison = build_study_projection(data, conflicts, original=raw_data)
     parameter_map = build_map_projection(raw_data, data, conflicts)
     for first, second in conflicts:

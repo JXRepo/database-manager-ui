@@ -23,6 +23,7 @@ NODE_TYPES = {
     "record": NodeType("dcmitype:Dataset", "Data object", "One uploaded simulation record."),
     "creator": NodeType("dcterms:Agent", "Creator", "One name credited with creating this record."),
     "software": NodeType("dcmitype:Software", "Software", "One software name recorded for the simulation."),
+    "reference": NodeType("ReferenceEntry", "Reference", "One related resource string supplied by the author."),
     "job": NodeType("JobEntry", "Job", "A job explicitly described in the data object."),
     "phase": NodeType("PhaseEntry", "Phase", "One phase entry within this object."),
     "model": NodeType("ModelEntry", "Constitutive model", "One named model family recorded for a phase."),
@@ -36,6 +37,7 @@ NODE_TYPES = {
 RELATIONS = {
     "dcterms:creator": Relation("Created by", "record", "creator", "Credits the named creator of this data object."),
     "usesSoftware": Relation("Uses software", "record", "software", "Identifies software listed for this simulation."),
+    "hasReference": Relation("Lists reference", "record", "reference", "Records a related resource without assigning a dependency or citation direction."),
     "hasJob": Relation("Has job", "record", "job", "Identifies an explicit job entry. Its recorded user and settings are attributes of that job."),
     "hasPhase": Relation("Has phase", "record", "phase", "Identifies a phase entry described within this record."),
     "usesElasticModel": Relation("Uses elastic model", "phase", "model", "Identifies the elastic model named by this phase entry."),

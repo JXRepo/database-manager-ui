@@ -1528,7 +1528,7 @@ details[open] > .detail-group-summary {
           <div class="text-muted small mt-1">Identifier: {{ metadata.identifier }}</div>
         {% endif %}
         </div>
-        <a href="{{ graph_standalone_url }}" class="btn btn-outline-primary btn-sm flex-shrink-0" id="detail-open-graph">Open in Graph workspace</a>
+        <a href="{{ graph_standalone_url }}" class="btn btn-outline-primary btn-sm flex-shrink-0" id="detail-open-graph" data-graph-url data-keep-node>Open in Graph workspace</a>
         </div>
         <nav class="nav nav-tabs mt-3" aria-label="Data object views">
           <a href="{{ graph_detail_url }}" class="nav-link{% if detail_tab != 'graph' %} active{% endif %}"{% if detail_tab != 'graph' %} aria-current="page"{% endif %}>Details</a>
@@ -2723,6 +2723,19 @@ const cornerAxisPlugin = {
     drawPlotText(ctx, layout.titles.y);
     ctx.restore();
   },
+  afterDatasetsDraw(chart) {
+    // A canvas can discard an entire curve when its distinct samples share a single pixel.
+    const points = chart.getDatasetMeta(0).data;
+    if (!chart.isDatasetVisible(0) || points.length < 2) return;
+    const {x, y} = points[0];
+    if (!points.every(point => Math.abs(point.x - x) < .5 && Math.abs(point.y - y) < .5)) return;
+    const {data, borderColor, borderWidth} = chart.data.datasets[0];
+    if (!data.some(point => point.x !== data[0].x || point.y !== data[0].y)) return;
+    chart.ctx.save();
+    chart.ctx.fillStyle = borderColor;
+    chart.ctx.fillRect(x - borderWidth / 2, y - borderWidth / 2, borderWidth, borderWidth);
+    chart.ctx.restore();
+  },
 };
 
 const canvasBackgroundPlugin = {
@@ -2838,6 +2851,14 @@ function updateRawValues(xVariable, yVariable, pointCount) {
 
     if (pointCount === 0) {
       plotStatus.textContent = "Selected variables do not contain plot data";
+      return;
+    }
+
+    updateRawValues(xVariable, yVariable, pointCount);
+    if (!window.Chart) {
+      canvas.parentElement.hidden = true;
+      if (downloadPlotButton) downloadPlotButton.disabled = true;
+      plotStatus.textContent = "Chart unavailable. You can still inspect the raw values or download CSV.";
       return;
     }
 
@@ -2971,27 +2992,35 @@ function updateRawValues(xVariable, yVariable, pointCount) {
       plugins: [canvasBackgroundPlugin, cornerAxisPlugin, curveHoverPlugin],
     });
 
-updateRawValues(xVariable, yVariable, pointCount);
-
-plotStatus.textContent = `${pointCount} points plotted.`;
+    plotStatus.textContent = `${pointCount} points plotted.`;
   }
 
 
     if (plotVariables.length > 0 && xSelect && ySelect && canvas) {
-      Chart.Interaction.modes.mechanicalCurve = function (chart, event, options, useFinalPosition) {
-        if (!chart.isDatasetVisible(0)) return [];
-        const meta = chart.getDatasetMeta(0);
-        const points = meta.data.map(point => ({...point.getCenterPoint(useFinalPosition), skip: point.skip}));
-        const index = findCurveHoverIndex(points, Chart.helpers.getRelativePosition(event, chart));
-        return index < 0 ? [] : [{element: meta.data[index], datasetIndex: 0, index}];
-      };
+      if (window.Chart) {
+        Chart.Interaction.modes.mechanicalCurve = function (chart, event, options, useFinalPosition) {
+          if (!chart.isDatasetVisible(0)) return [];
+          const meta = chart.getDatasetMeta(0);
+          const points = meta.data.map(point => ({...point.getCenterPoint(useFinalPosition), skip: point.skip}));
+          const index = findCurveHoverIndex(points, Chart.helpers.getRelativePosition(event, chart));
+          return index < 0 ? [] : [{element: meta.data[index], datasetIndex: 0, index}];
+        };
+      }
       const xPlotVariables = getXPlotVariables();
       const yPlotVariables = getYPlotVariables();
 
       populatePlotSelect(xSelect, xPlotVariables, xPlotVariables[0] ? xPlotVariables[0].key : "");
       populatePlotSelect(ySelect, yPlotVariables, yPlotVariables[0] ? yPlotVariables[0].key : "");
 
-      syncYVariableToX();
+      const requestedSeries = new URLSearchParams(location.search).getAll("series");
+      const selectedSeries = requestedSeries.length === 1 ? requestedSeries[0] : "";
+      if (yPlotVariables.some(variable => variable.key === selectedSeries)) {
+        ySelect.value = selectedSeries;
+        syncXVariableToY();
+      } else {
+        if (xPlotVariables.some(variable => variable.key === selectedSeries)) xSelect.value = selectedSeries;
+        syncYVariableToX();
+      }
 
       xSelect.addEventListener("change", function () {
         syncYVariableToX();

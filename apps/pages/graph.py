@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models.fields.json import KT
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -18,6 +19,7 @@ from .collection_navigation import navigation_context, with_graph_context
 from .detail_relationships import build_relationship_graph
 from .collection_predicates import COLLECTION_PREDICATES
 from .graph_vocabulary import ATTRIBUTES, DCMI, NODE_TYPES, RELATIONS
+from .graph_related import add_discovery_links
 from .research_collections import accessible_objects
 from .views import _assistant_text, _build_mechanical_bc_items, _graph_plot_variables, _split_keyword_terms
 
@@ -47,8 +49,8 @@ def _object_choices(objects, query, page_number):
     """
     Prepare one bounded selector page using the existing whole word matcher
 
-    Only label summaries survive a search; raw JSON is released per record.
-    Without a query, pagination happens in the database before reading JSON.
+    Search indexed titles and identifiers, with a fallback for legacy records.
+    Without a query, pagination happens in the database before reading labels.
 
     Parameters
     ----------
@@ -64,21 +66,29 @@ def _object_choices(objects, query, page_number):
     tuple
         Page metadata and its list of object summaries.
     """
-    objects = objects.only("pk", "data").order_by("-uploaded_at", "-pk")
+    labels = objects.annotate(
+        picker_title=KT("collection_summary__title"), picker_identifier=KT("collection_summary__identifier"),
+    ).only("pk").order_by("-uploaded_at", "-pk")
+
+    def options(rows):
+        for obj in rows.iterator(chunk_size=100):
+            if obj.picker_title is not None:
+                yield {"pk": obj.pk, "title": obj.picker_title, "identifier": obj.picker_identifier or ""}
+            else:
+                legacy = objects.only("pk", "data").filter(pk=obj.pk).first()
+                if legacy is not None:
+                    yield _object_option(legacy)
+
     if query:
         matches = []
         terms = _split_keyword_terms(query)
-        for obj in objects.iterator(chunk_size=1):
-            option = _object_option(obj)
+        for option in options(labels):
             if matches_whole_words((option["title"], option["identifier"]), terms):
                 matches.append(option)
         page = Paginator(matches, 25).get_page(page_number)
         return page, list(page.object_list)
-    page = Paginator(objects, 25).get_page(page_number)
-    options = []
-    for obj in page.object_list.iterator(chunk_size=1):
-        options.append(_object_option(obj))
-    return page, options
+    page = Paginator(labels, 25).get_page(page_number)
+    return page, list(options(page.object_list))
 
 
 @login_required
@@ -101,9 +111,9 @@ def graph_view(request):
         Graph workspace, object chooser or a clear invalid selection response.
     """
     if not any(key in request.GET for key in ("object", "choose", "q", "page")):
-        from .research_collections import collection_index
+        from .research_collections import _index_response
 
-        return collection_index(request)
+        return _index_response(request, graph_home=True)
     values = request.GET.getlist("object")
     value = values[0] if values else ""
     invalid = len(values) > 1 or bool(value and (
@@ -141,6 +151,7 @@ def graph_view(request):
     }
     context.update(navigation_context(request))
     if obj is not None:
+        add_discovery_links(graph, obj, context)
         detail_url = reverse("json_data_detail", args=[obj.pk])
         view_suffix = "&view=detailed" if view == "detailed" else ""
         context["graph_detail_url"] = with_graph_context(detail_url, context["graph_context"])

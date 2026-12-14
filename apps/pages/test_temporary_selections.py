@@ -193,7 +193,7 @@ class TemporarySelectionSnapshotTests(TemporarySelectionFixture, TestCase):
         self.legacy_selection()
         self.assertEqual(views.selection_create(self.request(self.records[1])).status_code, 302)
         expired = timezone.now() - timedelta(days=1)
-        TemporaryGraphSelection.objects.update(expires_at=expired, session_expires_at=expired)
+        TemporaryGraphSelection.objects.update(expires_at=expired, session_expires_at=expired, updated_at=expired)
         Session.objects.filter(session_key=self.session_key).update(expire_date=timezone.now() + timedelta(days=30))
         output = StringIO()
         call_command("clear_expired_graph_selections", stdout=output)
@@ -231,7 +231,9 @@ class TemporarySelectionSnapshotTests(TemporarySelectionFixture, TestCase):
             TemporaryGraphSelection.objects.filter(pk=bucket.pk).update(updated_at=timezone.now())
             return Session.objects.none()
 
-        with patch("apps.pages.temporary_selections.Session.objects.filter", side_effect=missing_session):
+        # A concurrent write can receive exactly the cleanup timestamp on coarse clocks.
+        with patch("apps.pages.temporary_selections.Session.objects.filter", side_effect=missing_session), \
+                patch("apps.pages.temporary_selections.timezone.now", return_value=timezone.now()):
             self.assertEqual(prune_expired_selections(), (0, 0))
         self.assertTrue(TemporaryGraphSelection.objects.filter(pk=bucket.pk).exists())
 

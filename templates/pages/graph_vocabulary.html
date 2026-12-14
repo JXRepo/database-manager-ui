@@ -17,7 +17,7 @@
     <dl>{% for key, definition in attributes.items %}<dt id="{{ key }}"><code>{{ key }}</code></dt><dd>{{ definition }}</dd>{% endfor %}</dl>
   </section>
   <section class="card p-3"><h2 class="h5">Relationships between objects</h2>
-    <p>A collection owner can assert a directed relationship between two member objects.</p>
+    <p>A collection owner can assert a directed relationship between two member objects. Terms prefixed with <code>prov</code> use <a href="https://www.w3.org/TR/prov-o/#wasDerivedFrom">W3C PROV</a>. Field matches are discovery aids and never create assertions.</p>
     <dl>{% for uri, item in collection_terms.items %}<dt><a href="{{ uri }}">{{ item.term }}</a></dt><dd>{{ item.definition }}</dd>{% endfor %}</dl>
   </section>
 </div></main>

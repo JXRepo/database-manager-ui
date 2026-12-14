@@ -317,6 +317,7 @@ For later redeploys, repeat the persistence tail and spot checks from steps 8 to
 
 - Production requires `DEBUG=False`, a non-default `SECRET_KEY`, and all required `DB_*` values
 - The application stores parsed data objects in PostgreSQL with SSL required
-- Render build runs dependency install, model preparation, `collectstatic --clear`, and migrations
+- Render builds install dependencies, prepare the model, run `collectstatic --clear` and apply migrations. They then run `python manage.py backfill_collection_summaries --all` and `python manage.py backfill_graph_facets --all` in that order
+- Both preparation commands resume after interruption. Check that the final command reports zero records waiting for indexing. If a scope includes unindexed records, Related data returns HTTP 503 with an indexing message until preparation finishes. Rerun the commands if records were changed during the build
 - Static collection clears generated output before copying current sources, so cached timestamps cannot retain old JavaScript or CSS
 - The application should not be used as a long-term archival store during the free pilot

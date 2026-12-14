@@ -18,6 +18,9 @@
   const removeConfirm = document.getElementById('manual-relationship-delete-confirm');
   const cancel = document.getElementById('manual-relationship-cancel');
   const graph = document.getElementById('detail-relationships');
+  const inspector = graph?.querySelector('#graph-link-editor');
+  const linkTab = graph?.querySelector('#graph-link-tab');
+  const detailsTab = graph?.querySelector('#graph-details-tab');
   const svg = graph?.querySelector('.relationship-svg');
   const drawButton = document.getElementById('graph-draw-connection');
   const nodeList = Array.from(svg?.querySelectorAll('.relationship-node[data-object-pk]') || []);
@@ -27,9 +30,16 @@
   const rows = JSON.parse(document.getElementById('manual-relationship-data').textContent) || [];
   const relationships = new Map(rows.map(row => [String(row.id), row]));
   const predicate = form.elements.predicate;
+  const definition = document.createElement('p');
+  definition.className = 'manual-definition';
+  predicate.after(definition);
+  const definitions = new Map(Array.from(form.querySelectorAll('[data-definition]'),
+    entry => [entry.dataset.definition, entry.textContent]));
   const updateNameInput = () => {
     form.elements.label.required = !predicate.value;
     form.elements.label.placeholder = predicate.value ? predicate.selectedOptions[0].text : 'e.g. uses output from';
+    definition.hidden = !predicate.value;
+    definition.textContent = definitions.get(predicate.value) || '';
   };
   predicate.addEventListener('change', updateNameInput);
   updateNameInput();
@@ -44,6 +54,7 @@
   const announce = message => {
     status.textContent = message;
     status.hidden = !message;
+    if (message && inspector) status.scrollIntoView({block: 'nearest', behavior: 'instant'});
   };
   const graphAnnounce = message => {
     const output = document.getElementById('graph-status');
@@ -80,16 +91,17 @@
   };
   const openEditor = focus => {
     editor.open = true;
+    linkTab?.click();
     if (focus) {
       editor.scrollIntoView({block: 'nearest', behavior: 'instant'});
-      form.elements[focus].focus({preventScroll: true});
+      form.elements[focus].focus();
     }
   };
   const newRelationship = (focus = 'source') => {
     if (pending) return;
     setDrawing(false);
     clearErrors();
-    for (const name of ['relationship_id', 'revision', 'source', 'target', 'label', 'predicate']) form.elements[name].value = '';
+    for (const name of ['relationship_id', 'revision', 'source', 'target', 'label', 'predicate', 'evidence']) form.elements[name].value = '';
     updateNameInput();
     heading.textContent = 'Add relationship';
     reload.href = panel.dataset.membersUrl;
@@ -106,6 +118,7 @@
     form.elements.source.value = row.source_id;
     form.elements.target.value = row.target_id;
     form.elements.label.value = row.custom_label;
+    form.elements.evidence.value = row.evidence || '';
     predicate.value = row.predicate;
     updateNameInput();
     heading.textContent = 'Edit relationship';
@@ -118,6 +131,7 @@
   };
   const chooseSource = id => {
     source = String(id);
+    form.elements.source.value = source;
     for (const node of nodeList) node.classList.toggle('is-connection-source', node.dataset.objectPk === source);
     graphAnnounce('Choose a different data object as the destination. Escape cancels drawing.');
   };
@@ -142,8 +156,9 @@
     if (pending) return;
     newRelationship(null);
     editor.open = false;
+    detailsTab?.click();
     graphAnnounce('');
-    document.getElementById('graph-add-relationship')?.focus();
+    document.getElementById('graph-add-relationship')?.focus({preventScroll: true});
   });
   if (drawButton) {
     drawButton.hidden = false;
@@ -313,9 +328,11 @@
     if (drawing) {
       event.preventDefault();
       setDrawing(false);
+      editor.open = false;
+      detailsTab?.click();
       graphAnnounce('Drawing cancelled.');
-      drawButton?.focus();
-    } else if (editor.open) {
+      drawButton?.focus({preventScroll: true});
+    } else if (editor.open && !inspector?.hidden) {
       event.preventDefault();
       cancel.click();
     }
@@ -364,5 +381,14 @@
   };
   form.addEventListener('submit', event => submit(event, form));
   removeForm.addEventListener('submit', event => submit(event, removeForm));
+  if (inspector && linkTab) {
+    form.elements.source.parentElement.after(form.querySelector('.manual-target'));
+    inspector.append(editor, status, reload);
+    linkTab.addEventListener('click', () => { editor.open = true; });
+    linkTab.addEventListener('focus', () => {
+      if (linkTab.getAttribute('aria-selected') === 'true') editor.open = true;
+    });
+    if (editor.open) linkTab.click();
+  }
   panel.classList.add('is-interactive');
 })();

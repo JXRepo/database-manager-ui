@@ -60,7 +60,8 @@ const {join} = require('node:path');
         if (await evaluate(expression)) return;
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-      throw new Error(`Timed out: ${expression}`);
+      const state = await evaluate(`[location.pathname, location.hash, document.readyState, document.title]`);
+      throw new Error(`Timed out: ${expression} at ${JSON.stringify(state)}`);
     }
     async function navigate(path) {
       const url = process.env.RELATIONSHIP_BASE_URL + path;
@@ -69,9 +70,19 @@ const {join} = require('node:path');
         && !!document.querySelector('.pc-content')`);
     }
     async function click(selector) {
+      if (selector.startsWith('#graph-zoom') || selector === '#graph-focus' || selector.endsWith('.graph-path-hit')) {
+        // Wait for font swaps and canvas resizing before measuring a small target.
+        await evaluate('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))');
+      }
       const point = await evaluate(`(() => {
         const element = document.querySelector(${JSON.stringify(selector)});
         element.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+        if (element instanceof SVGPathElement) {
+          const middle = element.getPointAtLength(element.getTotalLength() / 2);
+          const {x, y} = middle.matrixTransform(element.getScreenCTM());
+          if (document.elementFromPoint(x, y) !== element) throw new Error('Graph connection is covered');
+          return {x, y};
+        }
         const box = element.getBoundingClientRect();
         return {x: box.left + box.width / 2, y: box.top + box.height / 2};
       })()`);
@@ -104,7 +115,7 @@ const {join} = require('node:path');
           viewportHeight: canvas?.height || 0,
           inspectorBesideGraph: !canvas || (side.left >= canvas.right - 1
             && Math.abs(side.top - canvas.top) < 1 && Math.abs(side.height - canvas.height) < 1),
-          nodes: Array.from(graph.querySelectorAll('[data-node]')).map(node => {
+          nodes: Array.from(graph.querySelectorAll('[data-node]')).filter(node => node.getClientRects().length).map(node => {
             const rect = node.querySelector('rect').getBoundingClientRect();
             const text = node.querySelector('.relationship-label').getBoundingClientRect();
             const previews = Array.from(node.querySelectorAll('.relationship-preview-item')).filter(item => item.getBoundingClientRect().height > 0);
@@ -123,6 +134,8 @@ const {join} = require('node:path');
     }
 
     await command('Page.enable');
+    // Keep fragment navigation from moving the next pointer target during a click.
+    await command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls: ['https://*']});
@@ -375,6 +388,36 @@ const {join} = require('node:path');
       steel.name + '.json');
     const expectedStrain = JSON.parse(readFileSync(steelFile, 'utf8')).total_strain.strain_11;
     await navigate(steel.url);
+    const visibleCount = kind => evaluate(`Array.from(document.querySelectorAll('.relationship-node-' + ${JSON.stringify(kind)})).filter(node => node.getClientRects().length).length`);
+    assert.equal(await visibleCount('series'), 0, 'Result groups start folded');
+    assert.equal(await visibleCount('loading'), 0, 'Repeated loads start folded');
+    assert.match(await evaluate(`document.querySelector('.relationship-count').innerText`), /4 folded groups/);
+    await layout('steel-overview');
+    await screenshot('steel-overview');
+    await click('[data-node="relationship-stress"]');
+    assert.equal(await visibleCount('series'), 7, 'Only the requested branch opens');
+    await click('#graph-focus');
+    assert.ok(await evaluate(`document.querySelector('[data-fold="loading"]').classList.contains('is-muted')`),
+      'Focus dims folded cards outside the selected branch');
+    await click('#graph-focus');
+    await click('#graph-collapse-all');
+    assert.equal(await visibleCount('series'), 0);
+    await click('.graph-download summary');
+    await click('#graph-save-svg');
+    const completeSteel = (await downloaded('svg', steel.url)).toString('utf8');
+    assert.equal((completeSteel.match(/data-node="/g) || []).length, 33);
+    assert.doesNotMatch(completeSteel, /display:\s*none|graph-fold/);
+    await click('[data-fold="loading"]');
+    assert.equal(await visibleCount('loading'), 4);
+    await click('#graph-collapse-group');
+    assert.equal(await visibleCount('loading'), 0);
+    await click('#graph-expand-all');
+    assert.equal(await visibleCount('series'), 21);
+    await click('[data-node="relationship-series-stress-stress_11"]');
+    await click('#graph-collapse-group');
+    assert.equal(await visibleCount('series'), 14, 'Only the stress branch closes');
+    await click('#graph-collapse-all');
+    await click('[data-fold="loading"]');
     await click('#graph-field-mapping > summary');
     assert.match(await evaluate(`document.querySelector('#graph-field-mapping').innerText`), /strain_11/);
     await evaluate(`document.querySelector('#graph-field-mapping').scrollIntoView({block: 'end', behavior: 'instant'})`);
@@ -416,7 +459,20 @@ const {join} = require('node:path');
     assert.equal(exportedSeries.count, expectedStrain.length);
     assert.deepEqual(exportedSeries.samples, expectedStrain.map(value => value === 0 ? 0 : value),
       'JSON-LD keeps the complete series in recorded order');
+    await navigate(steel.url + '#' + seriesId + '-info');
+    assert.equal(await evaluate(selectedId), seriesId);
+    assert.ok(await evaluate(selectedVisible));
+    await click(activePanel + ' .graph-source-link');
+    await until(`document.querySelector('#plot-x-select')?.value === 'total_strain.strain_11'`);
 
+    await navigate(cases.derived);
+    await click('[data-node="relationship-stress"]');
+    const derivedId = 'relationship-series-stress-equivalent_stress';
+    await click(`.relationship-edge[data-origin="Calculated"][data-target="${derivedId}"] + .graph-path-hit`);
+    assert.equal(await evaluate(selectedId), derivedId);
+    assert.equal(await evaluate(`document.querySelectorAll('#${derivedId}-info .graph-node-mapping .graph-input-link').length`), 6);
+    assert.match(await evaluate(`document.querySelector('#${derivedId}-info .graph-node-mapping').innerText`), /Why are these connected.*Calculated/s);
+    await screenshot('calculated-evidence', true);
     await navigate(cases.snapshots);
     await click('[data-node="relationship-software"]');
     assert.match(await evaluate(`document.querySelector('${activePanel}').textContent`), /Solver/);
@@ -496,6 +552,42 @@ const {join} = require('node:path');
     assert.equal(await evaluate(`!!document.querySelector('#graph-query')`), true);
     await screenshot('empty-picker');
 
+    await navigate(cases.sample + '#relationship-software-info');
+    await click('#relationship-software-info .graph-discover a[href*="rule=version"]');
+    await until(`!!document.querySelector('.related-empty') && document.readyState === 'complete'`);
+    await screenshot('related-empty');
+    await click('#related-back');
+    await until(`document.querySelector('.relationship-node[aria-current]')?.dataset.node === 'relationship-software'`);
+    await click('#relationship-software-info .graph-discover a[href*="rule=software"]');
+    await until(`!!document.querySelector('#related-graph') && document.readyState === 'complete'`);
+    assert.equal(await evaluate(`document.querySelectorAll('.match-candidate').length`), 5);
+    assert.equal(await evaluate(`document.querySelectorAll('.related-table tbody tr').length`), 25);
+    assert.equal(await evaluate(`window.graphInjection`), undefined);
+    assert.match(await evaluate(`document.querySelector('.related-evidence').innerText`), /force · static.*force · cyclic/s);
+    for (const width of [1280, 1440, 1920]) {
+      await command('Emulation.setDeviceMetricsOverride', {width, height: 1000, deviceScaleFactor: 1, mobile: false});
+      assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth &&
+        document.querySelector('.related-evidence').getBoundingClientRect().left >= document.querySelector('.related-canvas').getBoundingClientRect().right - 1`));
+      await screenshot(`related-${width}`);
+    }
+    await click('.match-candidate:nth-child(2)');
+    await until(`location.search.includes('focus=') && document.readyState === 'complete'`);
+    await click('#related-pick');
+    await until(`document.readyState === 'complete' && document.querySelectorAll('.related-selection [name="selected_objects"]').length === 2`);
+    await click('.related-more');
+    await click('#related-list nav a');
+    await until(`location.search.includes('page=2') && document.readyState === 'complete'`);
+    await click('.related-table tr:first-child td:last-child a');
+    await until(`document.readyState === 'complete' && document.querySelectorAll('.related-selection [name="selected_objects"]').length === 3`);
+    assert.equal(await evaluate(`new Set(Array.from(document.querySelectorAll('.match-candidate'), a => a.dataset.match)).size`), 5);
+    await screenshot('related-selected');
+    const savedMatches = await evaluate(`location.pathname + location.search`);
+    await click('.related-selection [value="curves"]');
+    await until(`document.querySelector('#study-curves')?.open && document.readyState === 'complete'`);
+    assert.equal(await evaluate(`new URL(location.href).searchParams.get('compare').split(',').length`), 3);
+    await navigate(savedMatches);
+    await click('#related-explore');
+    await until(`document.querySelector('.relationship-node[aria-current]')?.dataset.node === 'relationship-software'`);
     await command('Emulation.setScriptExecutionDisabled', {value: true});
     await navigate(cases.picker);
     await evaluate(`document.querySelector('#graph-query').value = 'steel uniaxial'`);
@@ -512,8 +604,14 @@ const {join} = require('node:path');
     assert.ok(await evaluate(`document.querySelector('.relationship-node-model .relationship-preview').getBoundingClientRect().height > 0`));
     await layout('native-detailed');
     await screenshot('without-javascript');
+    await click('#relationship-software-info .graph-discover a[href*="rule=software"]');
+    await until(`!!document.querySelector('#related-pick') && document.readyState === 'complete'`);
+    await click('#related-pick');
+    await until(`document.readyState === 'complete' && document.querySelectorAll('.related-selection [name="selected_objects"]').length === 2`);
+    await click('.related-selection [value="save"]');
+    await until(`document.querySelector('#collection-save-panel')?.open && document.readyState === 'complete'`);
     assert.deepEqual(exceptions, []);
-    console.log(`Graph workspace browser checks passed: 109-record direct picker, 3 desktop widths, compact/detailed cards and exports, ${cases.examples.length} uploaded JSON examples, field mapping, ordered strain samples in JSON-LD, view/node continuity through history/chooser/search/share, relationship labels, parameters, keyboard selection, curve/loading links, fit/zoom/drag/focus, actual complete SVG/PNG downloads, 12 and 80 phases, bounded large PNG, long names, empty states, escaped HTML and native forms/views/links without JavaScript.`);
+    console.log(`Graph browser checks passed for 109 objects, ${cases.examples.length} uploaded examples and three desktop widths. Covered folded groups, calculated inputs, related data, selections across pages, curve navigation, full SVG, PNG and JSON-LD exports, history, keyboard and native links without JavaScript.`);
     console.log(`Screenshots: ${artifacts}`);
   } finally {
     socket?.close();

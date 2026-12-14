@@ -41,7 +41,7 @@
 .graph-view-modes a:last-child { border-left: 0; border-radius: 0 5px 5px 0; }
 .graph-view-modes a[aria-pressed="true"] { color: #265cac; background: #edf3ff; }
 .graph-view-modes + .relationship-readonly { margin-left: 0; }
-.graph-controls { display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-bottom: 1px solid #e3e9f1; }
+.graph-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 9px 16px; border-bottom: 1px solid #e3e9f1; }
 .graph-controls button, .graph-download summary, .graph-info-heading button, .graph-node-result-bar button { font: inherit; font-size: 12px; color: #526580; border: 1px solid #dce3ed; border-radius: 5px; background: white; padding: 5px 9px; white-space: nowrap; }
 .graph-controls button:hover, .graph-download summary:hover, .graph-info-heading button:hover { background: #f1f5fb; }
 .graph-controls button[aria-pressed="true"] { background: #edf3ff; color: #265cac; border-color: #90ace0; }
@@ -64,8 +64,29 @@
 .relationship-stage { box-sizing: border-box; min-width: 100%; min-height: 100%; width: max-content; display: grid; place-items: center; padding: 24px; }
 .relationship-svg { display: block; flex-shrink: 0; overflow: visible; }
 .graph-navigation-help { font-size: 11px; line-height: 1.5; padding: 7px 12px; margin: 0; color: #68778d; border-top: 1px solid #edf0f5; }
-.relationship-edge { fill: none; stroke: #a3afc2; stroke-width: 1.5; }
+#graph-navigation-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+.graph-legend { display: flex; gap: 10px; }
+.graph-legend span::before { content: ''; display: inline-block; vertical-align: middle; width: 16px; border-top: 2px solid #688ac0; margin-right: 4px; }
+.graph-legend .graph-legend-calculated::before { border-color: #c36b10; }
+.graph-legend .graph-legend-manual::before { border-top: 2px dashed #8054a8; }
+#graph-collapse-group { align-self: flex-start; margin: 6px 16px 0; padding: 4px 8px; border-radius: 4px; font-size: 12px; background: #edf3ff; border: 0; color: #265cac; }
+.graph-origin { color: #265cac; font-weight: 500; }
+.graph-origin.is-calculated { color: #9c5208; }
+.relationship-edge { fill: none; stroke: #688ac0; stroke-width: 1.5; }
 .relationship-edge.is-active { stroke: #4f7fd1; stroke-width: 2.5; }
+.relationship-edge[data-origin="Calculated"] { stroke: #c36b10; }
+.graph-path-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; vector-effect: non-scaling-stroke; }
+.relationship-edge:has(+ .graph-path-hit:hover) { stroke-width: 3.5; }
+.graph-fold-card { cursor: pointer; text-decoration: none; }
+.graph-fold-card rect { fill: #eef5ff; stroke: #9ab6dc; stroke-width: 1.5; }
+.graph-fold-card:focus rect, .graph-fold-card:hover rect { stroke: #416fc2; stroke-width: 2.5; }
+.graph-fold-card text { fill: #354665; font-size: 15px; font-weight: 600; }
+.graph-fold-card text:last-child, .graph-fold-count { fill: #265cac; font-size: 13px; font-weight: 600; }
+.graph-unmapped { padding: 12px 18px; border-top: 1px solid #e3e9f1; font-size: 13px; overflow-wrap: anywhere; }
+.graph-unmapped summary { color: #825818; font-weight: 500; }
+.graph-unmapped p { margin: 8px 0; color: #536780; }
+.graph-unmapped dl { max-height: 260px; overflow: auto; margin: 0; }
+.graph-unmapped dl div { display: grid; grid-template-columns: minmax(180px, 30%) 1fr; gap: 10px; padding-top: 6px; border-top: 1px solid #edf0f5; }
 .relationship-node rect { fill: #fff; stroke: #d8e1ec; stroke-width: 1.5; }
 .relationship-node { cursor: pointer; text-decoration: none; }
 .relationship-node-record rect { fill: #edf3ff; stroke: #90ace0; }
@@ -76,7 +97,7 @@
 .relationship-node-model rect { fill: #f8f4fc; stroke: #d6c8e4; }
 .relationship-node-output rect { fill: #fff8ee; stroke: #e8d6b9; }
 .relationship-node-loading rect { fill: #eef8fa; stroke: #b8dbe0; }
-.relationship-node.is-muted, .relationship-edge.is-muted { opacity: .18; }
+.relationship-node.is-muted, .graph-fold-card.is-muted, .relationship-edge.is-muted { opacity: .18; }
 .relationship-category { fill: #68778d; font-size: 11px; font-weight: 600; }
 .relationship-divider { stroke: #d8e1ec; stroke-width: 1; }
 .relationship-panel[data-view="compact"] .relationship-preview { display: none; }
@@ -128,6 +149,11 @@
 .relationship-info-item[hidden] { display: none; }
 .relationship-info h6 { margin: 0 0 12px; line-height: 1.55; }
 .relationship-info h6 > span { display: block; color: #68778d; font-size: 12px; font-weight: 400; margin-bottom: 6px; }
+.graph-discover { padding: 10px 12px; margin: 0 0 14px; background: #f3f7fd; border: 1px solid #e3ebf7; border-radius: 7px; }
+.graph-discover h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #354665; }
+.graph-discover a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; font-size: 12px; }
+.graph-discover a + a { border-top: 1px solid #e3ebf7; }
+.graph-discover span { max-width: 55%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: #536780; }
 .graph-connections { margin-top: 20px; }
 .graph-connections h3 { font-size: 12px; font-weight: 600; color: #68778d; margin: 0 0 8px; }
 .graph-connections a { display: block; padding: 8px 10px; background: #f5f8fc; border-radius: 5px; font-size: 12px; color: #354665; margin-bottom: 6px; }

@@ -354,6 +354,7 @@ def _layout(nodes, view, connections):
             "revision": connection.get("revision"),
         })
         if connection.get("manual_id"):
+            edges[-1]["origin"] = "Manual"
             edges[-1]["label"] = "Manual: " + edges[-1]["label"]
             relation = "Manual: " + relation
         parent["connections"].append({"id": node["id"], "label": node["label"], "relation": relation, "direction": "Outgoing"})

@@ -543,9 +543,14 @@ for local measurements and verification.
 
 ## Graph
 
-**Graph** is a workspace in the sidebar, next to Charts. It starts with the
-current user's saved **Research collections**. In Search or My Data, select
-objects on the displayed page and choose **Open selection in Graph**. Explore
+Open **Graph** at `/graph/` to find an accessible object by title or identifier.
+Its graph uses the same nodes, inspector and downloads as **Graph** on the
+object detail page. Opening a saved collection from here goes directly to
+**Explore relationships**. The separate **Collections** entry at
+`/graph/collections/` opens saved collections at their **Parameter map**.
+
+In Search or My Data, select objects on the displayed page and choose
+**Open selection in Graph**. Explore
 the selection immediately, save it with a name and optional description, or add
 it to an existing collection. One object can belong to several collections.
 Collections are private to their owner; their membership never grants access to
@@ -557,7 +562,7 @@ days after creation or their last change, or when the bound session expires. Vie
 a selection does not extend that deadline. Existing session selections remain
 readable and are adopted once during the next selection change.
 
-Opening a saved collection starts at its **Parameter map**. The map uses supplied
+The **Parameter map** uses supplied
 global temperature and discretization count; **Swap axes** reverses their placement.
 Each populated cell shows its exact accessible record count. Click a cell or row
 to filter the member browser, pin records across cells, then open **Compare records**.
@@ -761,10 +766,13 @@ are not part of this release.
 Saved collections support **Manual relationships** between their accessible
 data objects. Choose **Draw connection**, drag a purple connection point to
 another object, enter a name such as “uses output from”, and choose **Save
-relationship**. You can also select a Dublin Core relationship type. **References**,
-**Is part of**, **Is version of** and **Requires** describe the relationship from
-the first selected object to the second. The selected term supplies a default
-label. Entering a custom label alone saves a free-text annotation. Clicking or
+relationship**. The **Link** tab lets you enter a custom label, choose a
+standard predicate, or do both. The Dublin Core terms **References**,
+**Is part of**, **Is version of** and **Requires** describe the relationship
+from the first selected object to the second. For **Is derived from**
+(`prov:wasDerivedFrom`), put the output in **From** and the documented input
+in **To**. Supply an optional evidence note of up to 1,000 characters, such
+as a methods section or workflow identifier. Clicking or
 pressing Enter on the source and destination also
 works. **Add relationship** provides From / Relationship / To controls for all
 accessible members, including objects on different pages. Save temporary
@@ -790,17 +798,19 @@ Annotations belong to the private collection and never change uploaded JSON.
 Removing a member deletes its incident annotations, while revoking data access
 hides affected annotations until access returns or unavailable members are
 cleared. **Download relationships (JSON)** exports a separate versioned document
-with accessible endpoint IDs, supplied identifiers/titles and display labels.
+with accessible endpoint IDs, supplied identifiers/titles, display labels and
+any evidence notes.
 Typed links also include the selected term's URI in `predicate`.
 **Typed relationships (JSON-LD)** exports the owner's standard assertions with
 the same object addresses used in each **Object graph (JSON-LD)** download.
+Evidence notes and links with only custom labels stay in the manual JSON export.
 Original-object JSON downloads remain unchanged. Graph SVG/PNG downloads retain
 manual arrow styling and omit editing handles.
 
 Individual objects have a **Graph** tab on their detail page. Existing
 `/graph/?object=...` links still open the standalone object workspace, and
 `/graph/?choose=1` opens its chooser. The object graph maps selected workflow
-metadata from one record. It shows creators, simulation software, phases,
+metadata from one record. It shows creators, references, simulation software, phases,
 constitutive models, loading conditions and available mechanical outputs.
 When the record includes `origin`, its node describes how the geometry was
 generated. The top-level `software` field identifies the tool used to run
@@ -810,6 +820,55 @@ Each recorded `microstructure` snapshot has its own node in the supplied
 order. Use the inspector for snapshot metadata and the original JSON for
 the full grain and voxel arrays. To document a known relationship between two
 objects, the collection owner can add a directed assertion.
+
+Repeated branches start folded to leave room for the workflow. Open a group
+or an output card to see the individual entries. **Find nodes**, direct links
+and browser history reveal the selected entry even inside a folded branch.
+Use **Collapse group** to return to the overview for that branch. Image
+downloads include every branch, regardless of which ones are open.
+
+Select a connection to see **Why are these connected?** Blue lines indicate
+recorded fields. Amber lines identify calculated series and the inspector
+links to the six component series used at each sample index. **View curves
+and download data** opens the selected series in the detail plot. If the
+chart library cannot load, raw values and CSV remain available. **Unmapped
+fields** previews up to five entries in each of up to 20 unrecognized result
+fields. Names such as `S11` alone do not determine their units or meaning.
+
+### Find related data
+
+Select a node and choose a field under **Find related data**. The record
+card also offers shortcuts to the first occurrence of several fields. Opening
+an object from a collection or temporary selection starts within that group.
+Choose **All accessible data** to extend the search. Changing scope clears
+the current picks. Without a workspace, matching covers all accessible data.
+
+The server reads the chosen field from the source record. Supported matches
+include software name, software with an exact version, phase name, model name
+within a model family, loading type and mode within one entry, creator name,
+an unambiguous valid ORCID iD, a declared reference and an explicit state ID
+on an undeformed grid. The inspector explains the normalization rule and
+shows the field paths and values from both objects. Paths use compatibility
+names with positions starting at zero. Each result shows its first matching
+entry. Empty, conflicting or oversized labels are excluded.
+
+Gray dotted connections mean only that the recorded values match. They
+establish neither scientific equivalence nor derivation. The graph shows up
+to five matches. The list below it shows 25 objects per page. Follow
+**Explore object** to inspect another record or keep up to three matches
+beside the source across pages. **Compare**, **View curves** and **Save as
+collection** open a new temporary selection with the source first. Saving
+membership requires a separate confirmation. The starting collection stays
+unchanged.
+
+The internal index stores matching keys, paths and short evidence values.
+Uploads and ordinary data saves refresh it. After a direct database update
+through the application queryset, run both preparation commands in Local
+Setup. The commands can resume after interruption. An incomplete index
+within the current access scope produces an explicit preparation message
+instead of a partial count.
+
+### Navigate the object graph
 
 Object links from a collection retain a **Back to ...** link across Details,
 the Graph tab, the standalone workspace and copied node links. It restores the
@@ -879,7 +938,7 @@ scientific dependencies, or require an ontology service or graph database.
 
 The vocabulary at `/graph/vocabulary/` defines the node types and predicates
 used in the mapping. It identifies project terms and terms adopted from Dublin
-Core, and provides the project definitions as RDF Schema in JSON-LD. Integration
+Core and W3C PROV, and provides the project definitions as RDF Schema in JSON-LD. Integration
 with external materials ontologies and automated modeling workflows remains
 future work. Within an object, the inspector
 links each relationship to its definition. An explicit `job` entry forms a
@@ -1594,6 +1653,8 @@ repeating it reuses verified files:
 ```bash
 .venv/bin/python manage.py prepare_assistant_model
 .venv/bin/python manage.py migrate
+.venv/bin/python manage.py backfill_collection_summaries --all
+.venv/bin/python manage.py backfill_graph_facets --all
 .venv/bin/python manage.py runserver 127.0.0.1:8001
 ```
 
@@ -1602,6 +1663,8 @@ On Windows, use:
 ```powershell
 .\.venv\Scripts\python.exe manage.py prepare_assistant_model
 .\.venv\Scripts\python.exe manage.py migrate
+.\.venv\Scripts\python.exe manage.py backfill_collection_summaries --all
+.\.venv\Scripts\python.exe manage.py backfill_graph_facets --all
 .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8001
 ```
 
@@ -1645,10 +1708,10 @@ finish deployment before checking the changes. The build installs dependencies,
 clears the generated static output before collecting current files, and applies
 database migrations; it does not import local
 accounts or local data.
-After migrations, the build also prepares existing collection summaries before
-release. This can extend the first build after this change; subsequent builds skip
-already prepared records. New or invalidated records arriving during that fixed
-snapshot are handled by normal saves or bounded page preparation.
+After migrations, the build prepares existing collection summaries and the
+graph index. The first build may take longer. Subsequent builds skip prepared
+records. Normal uploads populate both projections. If a direct update invalidates
+a record during the build, rerun both preparation commands in Local Setup.
 Clearing `staticfiles/` prevents cached output with a newer modification time
 from making Django skip changed JavaScript or CSS. The source `static/` directory
 and stored data are separate from this generated output.

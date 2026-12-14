@@ -11,11 +11,12 @@ from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils.text import normalize_newlines
 from django.views.decorators.http import require_GET, require_POST
 
 from .collection_graph import CollectionSummaryPending, collection_summaries
 from .collection_navigation import read_mutation_navigation
-from .collection_predicates import COLLECTION_PREDICATES, DCMI_TERMS
+from .collection_predicates import COLLECTION_PREDICATES, DCMI_TERMS, PROV
 from .models import CollectionRelationship
 from .research_collections import _owned_collection, _validate_access, _workspace_response, accessible_objects
 
@@ -66,6 +67,10 @@ class RelationshipForm(forms.Form):
     label = forms.CharField(required=False, max_length=120, widget=forms.TextInput(attrs={
         "class": "form-control form-control-sm", "placeholder": "For example: compared with",
     }))
+    evidence = forms.CharField(required=False, max_length=1000, widget=forms.Textarea(attrs={
+        "id": "manual-relationship-evidence", "rows": 2, "class": "form-control form-control-sm",
+        "placeholder": "Job ID, DOI or a note about the source",
+    }))
     relationship_id = forms.CharField(required=False, strip=False, widget=forms.HiddenInput)
     revision = forms.CharField(required=False, strip=False, widget=forms.HiddenInput)
 
@@ -82,6 +87,10 @@ class RelationshipForm(forms.Form):
         **kwargs : object
             Standard Django form construction options.
         """
+        if data is not None and "evidence" in data and (
+                not hasattr(data, "getlist") or len(data.getlist("evidence")) == 1):
+            data = data.copy()
+            data["evidence"] = normalize_newlines(data["evidence"])
         super().__init__(data, **kwargs)
         options = [("", "Choose a data object"), *choices]
         self.fields["source"].widget.choices = options
@@ -237,6 +246,7 @@ def _saved_fields(relationship):
     return {
         "id": relationship.pk, "source_id": relationship.source_id, "target_id": relationship.target_id,
         "label": relationship.label, "predicate": relationship.predicate, "revision": relationship.revision,
+        "evidence": relationship.evidence,
     }
 
 
@@ -311,6 +321,8 @@ def collection_relationship_save(request, pk):
             relationship.target_id = fields["target"]
             relationship.predicate = predicate
             relationship.label = fields["label"]
+            if "evidence" in request.POST:
+                relationship.evidence = fields["evidence"]
             relationship.save()
             collection.save(update_fields=["updated_at"])
     except ValueError as exc:
@@ -401,14 +413,17 @@ def _typed_relationship_export(request, collection, relationships):
         "source_id", "predicate", "target_id",
     ).values_list("source_id", "predicate", "target_id")
     subjects = {}
+    context = {"dcterms": DCMI_TERMS}
     for source, predicate, target in assertions:
         if source not in subjects:
             subjects[source] = {"@id": request.build_absolute_uri(reverse("json_data_detail", args=[source]))}
         term = COLLECTION_PREDICATES[predicate]["term"]
+        if predicate.startswith(PROV):
+            context["prov"] = PROV
         target_uri = request.build_absolute_uri(reverse("json_data_detail", args=[target]))
         subjects[source].setdefault(term, []).append({"@id": target_uri})
     response = JsonResponse({
-        "@context": {"dcterms": DCMI_TERMS},
+        "@context": context,
         "@id": request.build_absolute_uri(reverse("collection_detail", args=[collection.pk])),
         "@graph": list(subjects.values()),
     }, content_type="application/ld+json")
@@ -465,6 +480,8 @@ def collection_relationship_export(request, pk):
         })
         if relationship.predicate:
             rows[-1]["predicate"] = relationship.predicate
+        if relationship.evidence:
+            rows[-1]["evidence"] = relationship.evidence
     response = JsonResponse({
         "format": "research-collection-relationships", "version": 1,
         "collection": {"id": collection.pk, "title": collection.title}, "relationships": rows,

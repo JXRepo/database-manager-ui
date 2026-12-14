@@ -143,7 +143,7 @@ const {join} = require('node:path');
       assert.equal(metrics.injection, false);
       await evaluate('window.scrollTo(0,0)');
       await screenshot(`manual-relationships-${width}`);
-      await evaluate(`document.querySelector('#manual-relationships').scrollIntoView({block:'center',behavior:'instant'})`);
+      await evaluate(`document.querySelector('.graph-workspace').scrollIntoView({block:'center',behavior:'instant'})`);
       await screenshot(`manual-relationship-editor-${width}`);
     }
     async function draw(source, target) {
@@ -190,6 +190,9 @@ const {join} = require('node:path');
     assert.equal(await evaluate(`!!document.querySelector('#manual-relationship-source option[value="${cases.hidden}"]')`), false);
     await draw(cases.first, cases.second);
     assert.equal(await evaluate(`document.activeElement.id`), 'manual-relationship-label');
+    assert.equal(await evaluate(`!!document.querySelector('.relationship-inspector #manual-relationship-form')?.getClientRects().length`), true);
+    const note = 'Model file from the earlier study\nSee appendix A.';
+    await fill('evidence', note);
     const label = 'Derived from <img src=x onerror=window.manualInjection=true>';
     await fill('label', label);
     await click('#manual-relationship-save');
@@ -197,6 +200,7 @@ const {join} = require('node:path');
     let exported = await relationships();
     assert.equal(exported.relationships.length, 1);
     assert.equal(exported.relationships[0].label, label);
+    assert.equal(exported.relationships[0].evidence, note);
     assert.equal(exported.relationships[0].source.id, cases.first);
     assert.equal(exported.relationships[0].target.id, cases.second);
     assert.equal(Object.hasOwn(exported.relationships[0], 'predicate'), false,
@@ -204,6 +208,7 @@ const {join} = require('node:path');
     assert.deepEqual((await typedGraph())['@graph'], []);
     await navigate(cases.small + '?links=members&edge=' + relationId);
     assert.equal((await formValues()).label, label, 'A reload retains the saved relation');
+    assert.equal((await formValues()).evidence, note);
     for (const width of [1280,1440,1920]) await layout(width);
 
     const svgPath = join(artifacts, 'collection-relationships-compact.svg');
@@ -276,13 +281,15 @@ const {join} = require('node:path');
       && document.querySelector('#manual-relationship-form [name="relationship_id"]').value === '${relationId}'`);
     await click('#manual-relationship-cancel');
     await click('#graph-draw-connection');
-    await evaluate(`document.querySelector('.relationship-viewport').focus()`);
+    await until(`document.querySelector('#graph-draw-connection').getAttribute('aria-pressed') === 'true'`);
+    await evaluate(`document.querySelector('.relationship-viewport').focus({preventScroll:true})`);
     await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});
     assert.equal(await evaluate(`document.querySelector('#graph-draw-connection').getAttribute('aria-pressed')`),'false');
     assert.equal((await relationships()).relationships.length,1,'Cancelling drawing never persists a new relation');
 
     await click('#graph-draw-connection');
+    await until(`document.querySelector('#graph-draw-connection').getAttribute('aria-pressed') === 'true'`);
     await evaluate(`document.querySelector('.relationship-port[data-source-object="${cases.first}"]').focus()`);
     await command('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter'});
     await command('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter'});
@@ -342,6 +349,11 @@ const {join} = require('node:path');
       'dcterms:isPartOf': [{'@id': new URL(cases.first_detail, base).href}],
     }]);
     await screenshot('relationship-across-pages');
+    await fill('predicate', 'http://www.w3.org/ns/prov#wasDerivedFrom');
+    await fill('label', '');
+    await click('#manual-relationship-save');
+    await waitSaved('Is derived from', '');
+    assert.deepEqual((await typedGraph())['@graph'][0]['prov:wasDerivedFrom'], [{'@id': new URL(cases.first_detail, base).href}]);
 
     await navigate(cases.parallel + '?links=members');
     for (const view of ['compact','detailed']) {
@@ -398,7 +410,7 @@ const {join} = require('node:path');
     await evaluate(`document.querySelector('#manual-relationships').scrollIntoView({block:'center',behavior:'instant'})`);
     await screenshot('native-relationship-form');
     assert.deepEqual(exceptions,[], 'The workflow must not produce JavaScript errors');
-    console.log('Manual relationship browser checks passed: drag, free-text annotations, selected DCMI predicates, persistence, editing, stale updates, network errors, Escape discard, delete, exports, 13 overlapping hit areas in both views, keyboard selection, cross-page and native forms; desktop widths 1280/1440/1920');
+    console.log('Manual relationship browser checks passed at 1280, 1440 and 1920 pixels. Covered drawing, keyboard and native forms, evidence notes, DCMI and PROV assertions, edits, conflicts, network errors, cancellation, deletion, exports and 13 overlapping links.');
   } catch (error) {
     if (command) {
       try {
