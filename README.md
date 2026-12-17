@@ -124,8 +124,8 @@ and your current personal usage. See [operator controls](docs/deployment/public-
 | Item | Limit |
 | --- | --- |
 | JSON files per upload submission | 5 |
-| Size of each file | 24 MiB on the Render pilot, 100 MiB elsewhere |
-| Combined file size per submission | 120 MiB on the Render pilot, 250 MiB elsewhere |
+| Size of each file | 100 MiB |
+| Combined file size per submission | 250 MiB |
 | Data objects per submission | 1,000 |
 | JSON container depth | 100 |
 | Uncompressed JSON per user | 5 GiB |
@@ -138,8 +138,10 @@ formatting of the uploaded files. Deleting your records frees your personal quot
 upload submissions also count toward the upload rate limit.
 
 For large batches, prepare smaller files locally with the project interpreter.
-A typical starting point is 24 MiB. Keep confidential files in a private folder
-outside the repository and public web directories.
+The optional splitter targets the smaller of 24 MiB and the configured file
+limit to reduce memory use. Set `--max-mib` to choose another size within the
+file limit. Keep confidential files in a private folder outside the repository
+and public web directories.
 
 ```bash
 python manage.py split_upload /private/source.json --output-dir /private/parts --max-mib 24

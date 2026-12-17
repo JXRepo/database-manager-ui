@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import re
 from contextlib import closing
 from dataclasses import dataclass
 from itertools import batched
@@ -20,6 +21,7 @@ from .models import DataNotification, JSONData
 from .notifications import build_shared_data_notification_message
 
 INVALID_UNICODE_UPLOAD_MESSAGE = "Uploaded JSON contains invalid Unicode text."
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
 
 
 class UploadResourceLimitError(Exception):
@@ -221,9 +223,19 @@ def validate_upload_files(files: Sequence[UploadedFile], *, check_file_sizes: bo
         )
 
 
+def _validate_json_text(text: str) -> None:
+    """Check decoded JSON keys and strings without encoding the entire file"""
+    if "\x00" in text:
+        raise UploadResourceLimitError(
+            "JSON text cannot contain a null character.", category="invalid_unicode",
+        )
+    if not text.isascii() and _SURROGATE.search(text):
+        raise UploadResourceLimitError(INVALID_UNICODE_UPLOAD_MESSAGE, category="invalid_unicode")
+
+
 def validate_json_depth(value: object, *, initial_depth: int = 0) -> None:
     """
-    Validate JSON container depth and finite numeric values
+    Validate JSON container depth, text and finite numeric values
 
     Iterators retain only the current path through nested containers, avoiding
     a separate work item for every value in a large numerical array.
@@ -245,12 +257,9 @@ def validate_json_depth(value: object, *, initial_depth: int = 0) -> None:
             pending.pop()
             continue
 
-        if (isinstance(current, str) and "\x00" in current) or (
-            isinstance(current, dict) and any("\x00" in key for key in current)
-        ):
-            raise UploadResourceLimitError(
-                "JSON text cannot contain a null character.", category="invalid_unicode",
-            )
+        if isinstance(current, str):
+            _validate_json_text(current)
+            continue
         if isinstance(current, float) and not math.isfinite(current):
             raise UploadResourceLimitError(
                 "Uploaded JSON cannot contain nonfinite numeric values.",
@@ -269,6 +278,8 @@ def validate_json_depth(value: object, *, initial_depth: int = 0) -> None:
             )
 
         if isinstance(current, dict):
+            for key in current:
+                _validate_json_text(key)
             children = current.values()
         else:
             children = current

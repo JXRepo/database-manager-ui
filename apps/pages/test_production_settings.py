@@ -90,14 +90,16 @@ class ProductionSettingsImportTests(SimpleTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["upload_limits"], [value * 1024**2 for value in (25, 75, 300, 200)])
 
-    def test_render_uses_smaller_file_and_request_defaults_until_reconfigured(self):
+    def test_render_and_other_hosts_share_upload_defaults_and_honor_overrides(self):
         production = dict(
             DEBUG="False", SECRET_KEY="synthetic", DB_ENGINE="postgresql", DB_NAME="local",
             DB_USERNAME="local", DB_PASS="local", DB_HOST="db.example.org", DB_PORT="5432",
         )
         for overrides, expected in (
             ({}, (100, 250)),
-            ({"RENDER_EXTERNAL_HOSTNAME": "pilot.example.org"}, (24, 120)),
+            ({"RENDER_EXTERNAL_HOSTNAME": "pilot.example.org"}, (100, 250)),
+            ({"RENDER_EXTERNAL_HOSTNAME": "pilot.example.org", "UPLOAD_MAX_FILE_MIB": "80"}, (80, 250)),
+            ({"RENDER_EXTERNAL_HOSTNAME": "pilot.example.org", "UPLOAD_MAX_REQUEST_MIB": "180"}, (100, 180)),
             ({"RENDER_EXTERNAL_HOSTNAME": "pilot.example.org", "UPLOAD_MAX_FILE_MIB": "80",
               "UPLOAD_MAX_REQUEST_MIB": "180"}, (80, 180)),
             ({"RENDER_EXTERNAL_HOSTNAME": "pilot.example.org", "DEBUG": "True"}, (100, 250)),

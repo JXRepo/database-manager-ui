@@ -113,12 +113,30 @@ page took about 0.08 seconds after the listing changes, compared with about
 observations with different result sizes. Repeat load tests behind the target
 proxy with the web process, model, email and database active.
 
-The Render pilot therefore defaults to 24 MiB per file and 120 MiB per batch.
-Other installations retain 100 MiB and 250 MiB. Both can be configured.
+### Upload limits
+
+Render and other installations use the same configurable defaults of 100 MiB
+per file and 250 MiB per batch. The optional local splitter produced the
+24 MiB parts used in the measurements above.
 Keep five files, 1,000 objects, depth 100 and 20 hourly attempts per account
 during the pilot. Review shared campus IP limits before group onboarding.
 The 5 GiB logical user allowance is independent of physical space. Set
 `UPLOAD_SITE_QUOTA_MIB` after measuring headroom on the actual host.
+
+For a separate boundary check, 212 records from the 305 object sample were
+grouped into three JSON files. Trailing whitespace brought them to exactly
+100, 100 and 50 MiB. The authenticated local Django upload page and picker
+reported the expected limits. A multipart submission through the job endpoint
+and local PostgreSQL worker saved all 212 objects. Their contents and key
+order matched the source, and the first and last exports matched. One extra
+byte in the batch prevented staging. A file one byte over its own limit failed
+without saving any records, and the worker removed the temporary file.
+
+Checking text while visiting JSON keys and values removed a redundant copy
+of the entire file during precheck. For this batch, peak process memory fell
+from 493.1 MiB to 393.6 MiB. Per object quota accounting was unchanged.
+Measure the web process, worker and proxy together under concurrent load on
+each host before relying on maximum size uploads.
 
 ## Recovery rehearsal
 
@@ -138,7 +156,7 @@ the [local PostgreSQL settings](../deployment/public-pilot.md#local-postgresql-v
 Chrome used desktop widths 1280, 1440 and 1920. Registration, code confirmation,
 password recovery and sign in also ran with JavaScript disabled.
 
-| Final run | Passed | Skipped | Failed |
+| Full release review | Passed | Skipped | Failed |
 | --- | ---: | ---: | ---: |
 | Django with local PostgreSQL | 1,422 | 0 | 0 |
 | Django with SQLite | 1,404 | 18 | 0 |
@@ -146,6 +164,10 @@ password recovery and sign in also ran with JavaScript disabled.
 
 All browser checks ran. The 18 cases requiring database capabilities absent
 from SQLite ran in the PostgreSQL suite.
+
+After aligning the upload defaults and removing the redundant JSON copy,
+451 related Django tests passed on PostgreSQL. SQLite passed 450 and skipped
+the concurrent worker claim test. All 167 JavaScript tests passed.
 
 **Additional checks**
 * `pip check`, `manage.py check`, `makemigrations --check --dry-run` and

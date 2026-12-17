@@ -12,6 +12,7 @@ from django.urls import reverse
 from .upload_test_data import valid_upload_object
 from .models import JSONData
 from .upload_services import validate_json_depth
+from .views import _inspect_upload_file
 
 
 class TrackedDataObject(dict):
@@ -24,6 +25,22 @@ class UploadBufferingTests(TestCase):
     """
     Keep upload memory bounded by the current file and JSON nesting depth
     """
+
+    def test_preflight_validates_text_without_serializing_the_entire_file(self):
+        record = valid_upload_object(identifier="sample", title="Größe 測試 🧪")
+        for payload, invalid in (
+            ({"測試": [record]}, False),
+            ({"\ud800": [record]}, True),
+            ([dict(record, extra=["\udfff"])], True),
+        ):
+            with self.subTest(invalid=invalid):
+                upload = SimpleUploadedFile("batch.json", json.dumps(payload).encode())
+                report = {"issues": {}}
+                with patch("apps.pages.views.canonical_json_size") as measure:
+                    inspection = _inspect_upload_file(upload, report)
+                measure.assert_not_called()
+                self.assertEqual(inspection[0], 1)
+                self.assertEqual(set(report["issues"]), {"invalid_unicode"} if invalid else set())
 
     @override_settings(FILE_UPLOAD_HANDLERS=["django.core.files.uploadhandler.TemporaryFileUploadHandler"])
     def test_preflight_releases_parsed_files_and_processing_releases_completed_files(self):

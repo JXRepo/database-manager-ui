@@ -68,8 +68,8 @@ the staging budget. Restart both processes together after changing settings.
 
 | Variable | Default | Scope |
 | --- | ---: | --- |
-| `UPLOAD_MAX_FILE_MIB` | 24 on Render, 100 elsewhere | One original file |
-| `UPLOAD_MAX_REQUEST_MIB` | 120 on Render, 250 elsewhere | Sum of submitted files |
+| `UPLOAD_MAX_FILE_MIB` | 100 | One original file |
+| `UPLOAD_MAX_REQUEST_MIB` | 250 | Sum of submitted files |
 | `UPLOAD_STAGING_BUDGET_MIB` | 512 | Temporary staged files per service instance |
 | `UPLOAD_USER_QUOTA_MIB` | 5120 | Compact JSON currently owned by one account |
 | `UPLOAD_SITE_QUOTA_MIB` | Unset | Compact JSON across all accounts |
@@ -81,9 +81,9 @@ headers as the application. Check the proxy chain, request timeout, temporary
 disk and memory under concurrent load. A single worker still shares the host
 with the web application and assistant.
 
-The smaller defaults apply with `DEBUG=False` and `RENDER_EXTERNAL_HOSTNAME`
-set. Explicit environment limits take precedence. Tune against measured peak
-memory on the actual service. Use
+Render and other hosts use the same defaults. Explicit environment limits
+take precedence. Check peak memory on the actual service before allowing
+large uploads. For smaller batches, use
 `python manage.py split_upload /private/source.json --output-dir /private/parts`
 on a workstation with memory for the full input. Inspect visibility before
 uploading each batch. Each part is a separate transaction. The tool preserves

@@ -1128,7 +1128,6 @@ def _inspect_upload_file(uploaded_file, file_report):
 
     try:
         validate_json_depth(payload)
-        canonical_json_size(payload)
     except UploadResourceLimitError as error:
         _add_upload_issue(file_report["issues"], error.category, str(error))
     paths = object_paths(payload)
