@@ -6,8 +6,10 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import DatabaseError
-from django.test import RequestFactory, TestCase, override_settings
+from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import resolve, reverse
+
+from .registration_test_helpers import verify_signup
 
 from .models import RateLimitBucket
 from .rate_limits import (
@@ -356,7 +358,16 @@ class RateLimitServiceTests(TestCase):
         self.assertEqual(get_client_identifier(request), "203.0.113.8")
 
 
-class RateLimitedAccountEndpointTests(TestCase):
+class FixedWindowTestCase(TestCase):
+    """Keep related requests in the same rate window even on slow machines"""
+
+    def setUp(self):
+        super().setUp()
+        now = datetime.now(datetime_timezone.utc)
+        self.enterContext(patch("django.utils.timezone.now", return_value=now))
+
+
+class RateLimitedAccountEndpointTests(FixedWindowTestCase):
     """
     Test rate limiting at registration and password login endpoints
     """
@@ -383,24 +394,28 @@ class RateLimitedAccountEndpointTests(TestCase):
         }
 
     @override_settings(
-        PILOT_RATE_LIMITS={"registration": {"limit": 1, "window_seconds": 3600}}
+        PILOT_RATE_LIMITS={**settings.PILOT_RATE_LIMITS, "registration": {"limit": 1, "window_seconds": 3600}}
     )
     def test_second_registration_is_rejected_without_creating_user(self):
         """
         Reject a second same address registration before user creation
         """
+        second_browser = Client()
+        verify_signup(self, self.client, "first@example.com")
+        verify_signup(self, second_browser, "second@example.com")
         first = self.client.post(
             reverse("register"),
             self._valid_signup("first"),
             REMOTE_ADDR="192.0.2.1",
         )
-        second = self.client.post(
+        second = second_browser.post(
             reverse("register"),
             self._valid_signup("second"),
             REMOTE_ADDR="192.0.2.1",
         )
 
         self.assertEqual(first.status_code, 302)
+        self.assertTrue(User.objects.filter(username="first").exists())
         self.assertEqual(second.status_code, 429)
         retry_after = int(second.headers["Retry-After"])
         self.assertGreaterEqual(retry_after, 1)
@@ -411,6 +426,7 @@ class RateLimitedAccountEndpointTests(TestCase):
         """
         Enforce the literal production limit of five registration submissions
         """
+        verify_signup(self, self.client, "unused@example.com")
         invalid_signup = self._valid_signup("unused")
         invalid_signup["password2"] = "different-password"
 
@@ -459,7 +475,7 @@ class RateLimitedAccountEndpointTests(TestCase):
     @override_settings(
         PILOT_RATE_LIMITS={"registration": {"limit": 1, "window_seconds": 60}}
     )
-    @patch("apps.pages.views.consume_rate_limit", side_effect=DatabaseError)
+    @patch("apps.pages.registration.consume_rate_limit", side_effect=DatabaseError)
     def test_registration_database_error_fails_closed(self, _consume):
         """
         Return a generic service error without creating an account
@@ -493,18 +509,21 @@ class RateLimitedAccountEndpointTests(TestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
 
     @override_settings(
-        PILOT_RATE_LIMITS={"registration": {"limit": 1, "window_seconds": 60}}
+        PILOT_RATE_LIMITS={**settings.PILOT_RATE_LIMITS, "registration": {"limit": 1, "window_seconds": 60}}
     )
     def test_accounts_registration_alias_cannot_bypass_limit(self):
         """
         Guard the installed UI package registration path
         """
+        second_browser = Client()
+        verify_signup(self, self.client, "alias-first@example.com")
+        verify_signup(self, second_browser, "alias-second@example.com")
         first = self.client.post(
             "/accounts/register/",
             self._valid_signup("alias-first"),
             REMOTE_ADDR="192.0.2.30",
         )
-        denied = self.client.post(
+        denied = second_browser.post(
             "/accounts/register/",
             self._valid_signup("alias-second"),
             REMOTE_ADDR="192.0.2.30",
@@ -512,6 +531,7 @@ class RateLimitedAccountEndpointTests(TestCase):
 
         self.assertEqual(first.status_code, 302)
         self.assertEqual(denied.status_code, 429)
+        self.assertTrue(User.objects.filter(username="alias-first").exists())
         self.assertFalse(User.objects.filter(username="alias-second").exists())
 
     @override_settings(
@@ -541,7 +561,7 @@ class RateLimitedAccountEndpointTests(TestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
 
 
-class AdminLoginRateLimitTests(TestCase):
+class AdminLoginRateLimitTests(FixedWindowTestCase):
     """
     Test the persistent password limit on the real admin login route
     """

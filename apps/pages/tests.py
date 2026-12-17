@@ -707,6 +707,7 @@ class JSONDataSharingTests(TestCase):
             {
                 "username": "updated-owner",
                 "email": "updated-owner@example.com",
+                "current_password": "password",
             },
         )
 
@@ -878,7 +879,7 @@ class JSONDataSharingTests(TestCase):
                 ],
             },
         )
-        exported_data = json.loads(response.content)
+        exported_data = json.loads(b"".join(response.streaming_content))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/json")

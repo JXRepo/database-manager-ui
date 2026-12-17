@@ -9,7 +9,7 @@ SIMULATION_FIELDS = frozenset(field_name(name) for name in ("mechanical_BC", "ph
 WRAPPER_METADATA_FIELDS = RECORD_FIELDS | {"description", "$schema", "$id", "version"}
 
 
-def object_paths(payload):
+def object_paths(payload, *, enforce_limit=True):
     """
     Locate records inside collections without splitting recognized record contents
 
@@ -20,6 +20,8 @@ def object_paths(payload):
     ----------
     payload : dict or list
         One parsed JSON file.
+    enforce_limit : bool
+        Stop after the first excessive entry unless preparing local parts.
 
     Returns
     -------
@@ -58,7 +60,7 @@ def object_paths(payload):
                 pending.append((iter(_children(value, path, excluded)), True))
         else:
             paths.append(path)
-        if len(paths) > settings.PILOT_MAX_UPLOAD_OBJECTS:
+        if enforce_limit and len(paths) > settings.PILOT_MAX_UPLOAD_OBJECTS:
             break
     return paths
 

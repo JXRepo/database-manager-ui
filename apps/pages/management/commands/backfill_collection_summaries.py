@@ -3,6 +3,7 @@ Prepare a bounded batch of existing collection summaries outside page requests
 """
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
 
 from apps.pages.collection_graph import collection_summaries
 from apps.pages.models import JSONData
@@ -45,13 +46,14 @@ class Command(BaseCommand):
         if limit < 1:
             raise CommandError("Use a positive --limit value.")
         objects = JSONData.objects.using(options["database"])
+        pending = outdated_summary_query() | ~Q(collection_summary__has_key="listing")
         upper_pk = objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         batch_size = 100 if options["all"] else limit
         last_pk = 0
         prepared = 0
         while last_pk < upper_pk:
             ids = list(objects.filter(
-                outdated_summary_query(), pk__gt=last_pk, pk__lte=upper_pk,
+                pending, pk__gt=last_pk, pk__lte=upper_pk,
             ).order_by("pk").values_list("pk", flat=True)[:batch_size])
             if not ids:
                 break
@@ -61,5 +63,5 @@ class Command(BaseCommand):
             last_pk = ids[-1]
             if not options["all"]:
                 break
-        remaining = objects.filter(outdated_summary_query()).count()
+        remaining = objects.filter(pending).count()
         self.stdout.write(f"Prepared {prepared} summaries. {remaining} records still need summaries.")

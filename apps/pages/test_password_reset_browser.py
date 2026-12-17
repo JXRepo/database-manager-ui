@@ -10,7 +10,9 @@ from django.contrib.auth.models import User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 
-from .test_plot_browser import PlotLiveServerThread
+from .models import AccountProfile
+from .password_reset import recovery_email_digest
+from .browser_test_server import BrowserServerThread
 
 
 @override_settings(DEBUG=True, ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
@@ -19,11 +21,11 @@ class PasswordRecoveryBrowserTests(StaticLiveServerTestCase):
     Follow actual recovery emails and forms in desktop Chromium
     """
 
-    server_thread_class = PlotLiveServerThread
+    server_thread_class = BrowserServerThread
 
     def test_email_link_password_update_and_login(self):
         """
-        Recover through the login link with and without page JavaScript
+        Register with email and recover through the login link with and without JavaScript
 
         The file email backend captures test messages outside the repository.
         No external recipient or provider is contacted.
@@ -33,9 +35,7 @@ class PasswordRecoveryBrowserTests(StaticLiveServerTestCase):
         cases = []
         for width, javascript in ((1280, True), (1920, False)):
             username = f"recovery-browser-{width}"
-            user = User.objects.create_user(username=username, email=f"{username}@example.org",
-                                            password="OriginalQuartz!47River")
-            cases.append({"username": username, "email": user.email,
+            cases.append({"username": username, "email": f"{username}@example.org",
                           "width": width, "javascript": javascript})
         with TemporaryDirectory(prefix="recovery-mail-") as mail_directory:
             with override_settings(
@@ -53,6 +53,7 @@ class PasswordRecoveryBrowserTests(StaticLiveServerTestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         for case in cases:
             user = User.objects.get(username=case["username"])
+            self.assertEqual(AccountProfile.objects.get(user=user).recovery_email_digest, recovery_email_digest(user))
             self.assertTrue(user.check_password("Copper!Meadow58Orchard"))
             self.assertFalse(user.check_password("OriginalQuartz!47River"))
         print(result.stdout)

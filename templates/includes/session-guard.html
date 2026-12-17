@@ -1,0 +1,4 @@
+{% load static %}
+<script defer src="{% static 'assets/js/session-guard.js' %}"
+        data-account="{% if request.user.is_authenticated %}{{ request.user.pk|stringformat:'s' }}{% endif %}"
+        data-status="{% url 'session_status' %}" data-home="{% url 'index' %}"></script>

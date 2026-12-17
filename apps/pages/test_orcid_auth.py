@@ -26,6 +26,7 @@ from .orcid_auth import (
     start_orcid_transaction,
 )
 from .rate_limits import RateLimitDecision
+from .registration_test_helpers import TEST_EMAIL, verify_signup
 
 
 class ORCIDValidationTests(TestCase):
@@ -959,10 +960,16 @@ class ORCIDCallbackTestMixin:
         """
         if payload is not None:
             self.exchange.return_value = payload
-        return self._request_callback(
+        count = User.objects.count()
+        response = self._request_callback(
             {"code": self.authorization_code},
             next_url=next_url,
         )
+        if response.get("Location") == reverse("register"):
+            self.assertEqual(User.objects.count(), count)
+            self.assertNotIn("_auth_user_id", self.client.session)
+            return verify_signup(self, self.client)
+        return response
 
     def _start_then_tamper_next(
         self,
@@ -1172,7 +1179,7 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
         self.assertEqual(response["Location"], "/settings/orcid/setup/?next=%2Fsearch%2F")
         self.assertEqual(user.username, "orcid_0000000214512715")
         self.assertFalse(user.has_usable_password())
-        self.assertEqual(user.email, "")
+        self.assertEqual(user.email, TEST_EMAIL)
         self.assertEqual(user.first_name, "")
         self.assertEqual(user.last_name, "")
         self.assertTrue(user.is_active)
@@ -1278,7 +1285,7 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
         )
         self.assertEqual(response["Location"], "/settings/orcid/setup/?next=%2Fsearch%2F")
         self.assertNotEqual(profile.user_id, matching_user.pk)
-        self.assertEqual(profile.user.email, "")
+        self.assertEqual(profile.user.email, TEST_EMAIL)
         self.assertEqual(profile.user.first_name, "")
         self.assertEqual(profile.user.last_name, "")
         self.assertEqual(
@@ -1286,11 +1293,11 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
             profile.user_id,
         )
 
-    def test_identity_race_logs_in_committed_winner_without_orphan(self):
+    def test_identity_race_requires_fresh_login_without_orphan(self):
         """
-        A losing identity insert authenticates the committed race winner
+        A losing identity insert cannot authenticate another browser after the email step
         """
-        def simulate_identity_race(orcid):
+        def simulate_identity_race(orcid, email, profile):
             """
             Commit a winner and roll back one losing account insert
 
@@ -1316,8 +1323,9 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
             response = self._complete_login()
 
         winner = User.objects.get(username="race-winner")
-        self.assertEqual(response["Location"], "/settings/orcid/setup/?next=%2Fsearch%2F")
-        self.assertEqual(int(self.client.session["_auth_user_id"]), winner.pk)
+        self.assertEqual(response["Location"], settings.LOGIN_URL)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(winner.email, "")
         self.assertEqual(User.objects.count(), 1)
         self.assertEqual(AccountProfile.objects.count(), 1)
 
@@ -1332,7 +1340,7 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
             side_effect=IntegrityError("simulated profile identity conflict"),
         ):
             with self.assertRaises(IntegrityError):
-                _create_orcid_user(self.primary_orcid)
+                _create_orcid_user(self.primary_orcid, TEST_EMAIL, {})
 
         self.assertFalse(
             User.objects.filter(username=derived_username).exists()
@@ -1376,6 +1384,9 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
         """
         Real login callbacks never redirect to a tampered external target
         """
+        user = self._create_verified_user("returning")
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
         unsafe_targets = (
             "https://evil.example/phish",
             "//evil.example/phish",
@@ -1413,6 +1424,9 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
         """
         A secure callback rejects a tampered same host HTTP downgrade
         """
+        user = self._create_verified_user("returning")
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
         state = self._start_then_tamper_next(
             "http://pilot.example/search/?tampered=true",
             secure=True,
@@ -1442,6 +1456,9 @@ class ORCIDLoginCallbackTests(ORCIDCallbackTestMixin, TestCase):
         """
         A secure callback retains a valid same host HTTPS next target
         """
+        user = self._create_verified_user("returning")
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
         next_url = "https://pilot.example/search/?keyword=alloys"
         state = self._start_then_tamper_next(
             next_url,
@@ -2292,6 +2309,8 @@ class ORCIDRememberSessionTests(ORCIDCallbackTestMixin, TestCase):
                 {"state": state, "code": self.authorization_code},
             )
 
+            self.assertEqual(response["Location"], reverse("register"))
+            response = verify_signup(self, self.client)
         self.assertEqual(response["Location"], "/settings/orcid/setup/?next=%2Fsearch%2F")
         self.assertEqual(
             self.client.session.get("login_expires_at"),
@@ -2332,10 +2351,12 @@ class ORCIDRememberSessionTests(ORCIDCallbackTestMixin, TestCase):
         Use an ordinary fixed session after registration even if remember is submitted
         """
         now = timezone.now()
-        with patch("apps.pages.views.timezone.now", return_value=now):
+        verify_signup(self, self.client)
+        with patch("apps.pages.registration.timezone.now", return_value=now):
             response = self.client.post(
                 reverse("register"),
                 {
+                    "email": TEST_EMAIL,
                     "username": "new-unremembered-user",
                     "password1": "Sample!StrongPass924",
                     "password2": "Sample!StrongPass924",

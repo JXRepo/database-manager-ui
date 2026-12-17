@@ -2,12 +2,16 @@ from decimal import Decimal
 
 from django import template
 from django.conf import settings
+from django.db import DatabaseError
+from django.db.models import Sum
+
+from ..models import JSONData
 
 
 register = template.Library()
 
 
-def _binary_size(size_bytes):
+def _binary_size(size_bytes, *, rounded=False):
     """
     Format a configured byte allowance with explicit binary units
 
@@ -15,6 +19,8 @@ def _binary_size(size_bytes):
     ----------
     size_bytes : int
         Configured maximum number of bytes.
+    rounded : bool
+        Round current usage to two decimals while retaining exact limits.
 
     Returns
     -------
@@ -24,12 +30,23 @@ def _binary_size(size_bytes):
     for divisor, unit in ((1024 ** 3, "GiB"), (1024 ** 2, "MiB"), (1024, "KiB")):
         if size_bytes >= divisor:
             value = Decimal(size_bytes) / divisor
+            if rounded:
+                value = value.quantize(Decimal("0.01"))
             return f"{value.normalize():f} {unit}"
     return f"{size_bytes} bytes"
 
 
+def usage_label(owner_id):
+    """Report committed personal usage without making feedback depend on a second read"""
+    try:
+        used = JSONData.objects.filter(owner_id=owner_id).aggregate(total=Sum("size_bytes"))["total"] or 0
+    except DatabaseError:
+        return ""
+    return _binary_size(used, rounded=True)
+
+
 @register.simple_tag
-def upload_limits():
+def upload_limits(user=None):
     """
     Read current upload allowances for the upload page
 
@@ -43,7 +60,10 @@ def upload_limits():
     """
     rate = settings.PILOT_RATE_LIMITS["upload"]
     return {
+        "usage": usage_label(user.pk) if getattr(user, "is_authenticated", False) else "",
         "max_files": settings.PILOT_MAX_UPLOAD_FILES,
+        "file_bytes": settings.PILOT_MAX_UPLOAD_FILE_BYTES,
+        "request_bytes": settings.PILOT_MAX_UPLOAD_REQUEST_BYTES,
         "file_size": _binary_size(settings.PILOT_MAX_UPLOAD_FILE_BYTES),
         "combined_size": _binary_size(settings.PILOT_MAX_UPLOAD_REQUEST_BYTES),
         "max_objects": f"{settings.PILOT_MAX_UPLOAD_OBJECTS:,}",

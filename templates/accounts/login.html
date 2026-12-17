@@ -29,6 +29,9 @@
               </div>
               <h4 class="text-center f-w-500 mt-4 mb-3">Login</h4>
               
+              {% for message in messages %}
+                <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-info{% endif %}" role="alert">{{ message }}</div>
+              {% endfor %}
               {% if form.non_field_errors %}
                 {% for error in form.non_field_errors %}
                   <span class="d-block text-danger mb-3">{{ error }}</span>
@@ -38,7 +41,13 @@
               {% for field in form %}
               {% if field.name != "remember_me" %}
               <div class="form-group mb-3">
+                <label class="visually-hidden" for="{{ field.id_for_label }}">{{ field.label }}</label>
                 {{ field }}
+                {% if field.errors %}
+                  <div id="{{ field.auto_id }}_error" class="small text-danger mt-1" role="alert">
+                    {% for error in field.errors %}<div>{{ error }}</div>{% endfor %}
+                  </div>
+                {% endif %}
               </div>
               {% endif %}
               {% endfor %}
@@ -62,6 +71,7 @@
                 <h6 class="f-w-500 mb-0">Don't have an Account?</h6>
                 <a href="{% url "register" %}" class="link-primary">Create Account</a>
               </div>
+              <div class="text-center small mt-3"><a href="{% url 'data_privacy' %}">Data and privacy</a></div>
             </form>
           </div>
         </div>

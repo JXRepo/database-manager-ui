@@ -1,7 +1,8 @@
-import logging
 import json
+import logging
 import os
 import shutil
+import stat
 import time
 import uuid
 from datetime import timedelta
@@ -10,16 +11,18 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.contrib.sessions.models import Session
 from django.core.files.uploadedfile import UploadedFile
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, reset_queries, transaction
 from django.db.models import Sum
 from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
 from .forms import JSONUploadForm
-from .models import UploadJob, UploadWorkerInstance
+from .models import RateLimitBucket, RecoveryDispatch, UploadJob, UploadWorkerInstance
 from .rate_limits import consume_rate_limit
+from .templatetags.upload_limits import usage_label
 from .upload_services import UploadResourceLimitError, validate_upload_files
 
 
@@ -56,6 +59,8 @@ def job_snapshot(job):
         "summary": job.summary, "level": job.level, "report_html": job.report_html,
         "created_at": job.created_at.isoformat(), "updated_at": job.updated_at.isoformat(),
     }
+    if job.status in TERMINAL_STATUSES:
+        snapshot["usage"] = usage_label(job.owner_id)
     if job.status == "processing":
         try:
             progress = json.loads((staging_directory(job) / "save-progress.json").read_text())
@@ -96,9 +101,15 @@ def write_save_progress(job, index, completed, total):
         with os.fdopen(descriptor, "w") as output:
             json.dump({"claim_token": str(job.claim_token), "index": index,
                        "completed": completed, "total": total}, output)
-        os.replace(temporary, directory / "save-progress.json")
-    except OSError:
-        logger.warning("Could not publish save progress for upload %s", job.pk)
+        target = directory / "save-progress.json"
+        try:
+            os.replace(temporary, target)
+        except PermissionError:
+            # Windows can refuse replacement while a status request reads the file.
+            time.sleep(0.01)
+            os.replace(temporary, target)
+    except OSError as error:
+        logger.warning("Could not publish upload progress (%s, errno %s)", type(error).__name__, error.errno)
 
 
 def _response(data, status=200):
@@ -139,6 +150,17 @@ def staging_directory(job):
     return Path(settings.UPLOAD_STAGING_ROOT) / str(job.instance_id) / str(job.pk)
 
 
+def _private_directory(directory):
+    """Require a private directory without changing permissions on existing storage"""
+    try:
+        info = directory.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(info.st_mode) or directory.is_junction():
+        return False
+    return os.name != "posix" or (info.st_uid == os.geteuid() and not info.st_mode & 0o077)
+
+
 def remove_staged_files(job):
     """
     Remove original files after processing without touching stored data objects
@@ -148,7 +170,9 @@ def remove_staged_files(job):
     job : UploadJob
         Submission whose private files can be discarded.
     """
-    shutil.rmtree(staging_directory(job), ignore_errors=True)
+    directory = staging_directory(job)
+    if _private_directory(directory.parent.parent) and _private_directory(directory.parent):
+        shutil.rmtree(directory, ignore_errors=True)
 
 
 def _interrupt_locked(job, message):
@@ -257,8 +281,8 @@ def upload_jobs_view(request):
             job = UploadJob.objects.filter(owner=request.user).order_by("-created_at").first()
             return _response({"job": job_snapshot(job) if job else None})
         return _receive_upload(request)
-    except DatabaseError:
-        logger.exception("Could not access upload task state")
+    except DatabaseError as error:
+        logger.error("Could not access upload task state (%s)", type(error).__name__)
         return _response({"error": "Uploading is temporarily unavailable. Check your upload status before submitting again."}, 503)
 
 
@@ -364,10 +388,10 @@ def _receive_upload(request):
         )
     try:
         directory = staging_directory(job)
-        Path(settings.UPLOAD_STAGING_ROOT).mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(settings.UPLOAD_STAGING_ROOT, 0o700)
-        directory.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(directory.parent, 0o700)
+        for parent in (directory.parent.parent, directory.parent):
+            parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not _private_directory(parent):
+                raise OSError("The upload directory must be private to this process")
         directory.mkdir(mode=0o700)
         if shutil.disk_usage(directory).free < total_bytes + settings.UPLOAD_STAGING_DISK_RESERVE_BYTES:
             raise OSError("Insufficient temporary upload storage")
@@ -591,6 +615,10 @@ def process_upload_job(job):
                     job.owner, report, uploaded, inspections[index], saved_identifiers,
                     progress=progress, on_saved=on_saved,
                 )
+            # Django normally clears SQL history at the next HTTP request. This
+            # worker has no such boundary and debug SQL includes full binaries.
+            if settings.DEBUG:
+                reset_queries()
             if report["status"] != "uploaded":
                 _update_file(job, index, {
                     **report, "status": "failed", "validated_count": report["object_count"],
@@ -599,11 +627,13 @@ def process_upload_job(job):
         _finish_job(job)
     except UploadStopped:
         interrupt_job(job.pk, "Upload interrupted. Confirmed results are retained; unfinished files were not retried.")
-    except Exception:
-        logger.exception("Upload worker could not complete task %s", job.pk)
+    except Exception as error:
+        logger.error("Upload worker could not complete task %s (%s)", job.pk, type(error).__name__)
         interrupt_job(job.pk, "Upload interrupted by a service error. Confirmed results are retained; unfinished files were not retried.")
     finally:
         remove_staged_files(job)
+        if settings.DEBUG:
+            reset_queries()
 
 
 def cleanup_upload_jobs(instance_id):
@@ -616,15 +646,26 @@ def cleanup_upload_jobs(instance_id):
         Current worker's local staging namespace.
     """
     expire_upload_jobs()
-    for job in UploadJob.objects.filter(status__in=TERMINAL_STATUSES):
+    # Do not load complete reports or file metadata during periodic cleanup.
+    finished = UploadJob.objects.filter(status__in=TERMINAL_STATUSES).only("pk", "instance_id")
+    for job in finished.iterator(chunk_size=200):
         remove_staged_files(job)
-    cutoff = timezone.now() - timedelta(days=settings.UPLOAD_RESULT_RETENTION_DAYS)
+    now = timezone.now()
+    for expired in (
+        Session.objects.filter(expire_date__lte=now),
+        RateLimitBucket.objects.filter(expires_at__lte=now),
+        RecoveryDispatch.objects.filter(created_at__lte=now - RecoveryDispatch.MAX_AGE),
+    ):
+        ids = list(expired.values_list("pk", flat=True)[:500])
+        if ids:
+            expired.filter(pk__in=ids).delete()
+    cutoff = now - timedelta(days=settings.UPLOAD_RESULT_RETENTION_DAYS)
     UploadJob.objects.filter(status__in=TERMINAL_STATUSES, updated_at__lt=cutoff).delete()
     root = Path(settings.UPLOAD_STAGING_ROOT)
     orphan_cutoff = timezone.now().timestamp() - settings.UPLOAD_RECEIVING_MAX_SECONDS
-    if root.is_dir():
+    if _private_directory(root):
         for instance_dir in root.iterdir():
-            if not instance_dir.is_dir() or instance_dir.is_symlink():
+            if not _private_directory(instance_dir):
                 continue
             try:
                 uuid.UUID(instance_dir.name)

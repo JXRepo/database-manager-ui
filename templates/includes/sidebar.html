@@ -136,14 +136,17 @@
           </a>
         </li>
         <li class="pc-item">
-          <a href="{% url 'logout' %}" class="pc-link">
-            <span class="pc-micon">
-              <svg class="pc-icon me-2">
-                <use xlink:href="#custom-logout-1-outline"></use>
-              </svg>
-            </span>
-            <span class="pc-mtext">Logout</span>
-          </a>
+          <form method="post" action="{% url 'home_logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="pc-link w-100 text-start bg-transparent border-0">
+              <span class="pc-micon">
+                <svg class="pc-icon me-2">
+                  <use xlink:href="#custom-logout-1-outline"></use>
+                </svg>
+              </span>
+              <span class="pc-mtext">Logout</span>
+            </button>
+          </form>
         </li>
         {% endif %}
       </ul>

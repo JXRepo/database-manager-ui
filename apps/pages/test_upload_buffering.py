@@ -40,7 +40,7 @@ class UploadBufferingTests(TestCase):
         references = []
         original_load = json.load
 
-        def track_load(uploaded_file):
+        def track_load(uploaded_file, **kwargs):
             """
             Track the lifetime of a parsed file without retaining its data
 
@@ -54,7 +54,7 @@ class UploadBufferingTests(TestCase):
             TrackedDataObject
                 Ordinary JSON mapping with weak reference support.
             """
-            data = TrackedDataObject(original_load(uploaded_file))
+            data = TrackedDataObject(original_load(uploaded_file, **kwargs))
             references.append(weakref.ref(data))
             return data
 

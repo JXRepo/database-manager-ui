@@ -197,6 +197,8 @@ class UploadProgressTests(TransactionTestCase):
         self.assertIn("2 data object(s)", complete["summary"])
         self.assertIn("2 file(s)", complete["summary"])
         self.assertEqual(complete["report_html"], "")
+        self.assertIn("KiB", complete["usage"])
+        self.assertContains(self.client.get(reverse("upload_json")), f'id="uploadUsage">{complete["usage"]}</span>')
         with self.assertRaises(StopIteration):
             next(events)
 

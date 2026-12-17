@@ -1,6 +1,7 @@
 import re
-from smtplib import SMTPRecipientsRefused
+import uuid
 from datetime import timedelta
+from smtplib import SMTPRecipientsRefused
 from unittest.mock import Mock, patch
 
 import requests
@@ -12,8 +13,11 @@ from django.core import mail
 from django.core.mail import EmailMessage, get_connection
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from .models import JSONData, RateLimitBucket
+from .models import AccountProfile, JSONData, RateLimitBucket, UploadWorkerInstance
+from .password_reset import confirmation_fields
+from .recovery_dispatch import deliver_next
 
 
 @override_settings(
@@ -37,6 +41,7 @@ class PasswordRecoveryTests(TestCase):
             username="recovery-researcher", email="researcher@example.org",
             password="OriginalQuartz!47River",
         )
+        AccountProfile.objects.create(user=self.user, **confirmation_fields(self.user))
         self.old_browser = Client()
         self.old_browser.force_login(self.user)
         self.obj = JSONData.objects.create(owner=self.user, data={"title": "Keep this data"})
@@ -124,12 +129,27 @@ class PasswordRecoveryTests(TestCase):
                 self.assertEqual(response.content, expected.content)
                 self.assertEqual(len(mail.outbox), 1)
 
+    def test_reset_rechecks_the_current_locked_account_before_using_a_token(self):
+        safe = self.client.get(self.request_link()).url
+        earlier = User.objects.get(pk=self.user.pk)
+        User.objects.filter(pk=earlier.pk).update(email="replacement@example.org")
+        # Simulate a change between initial lookup and token validation.
+        with patch("django.contrib.auth.views.PasswordResetConfirmView.get_user", return_value=earlier):
+            response = self.client.post(safe, {
+                "new_password1": "OnlyTheFirstChange!37", "new_password2": "OnlyTheFirstChange!37",
+            })
+        self.assertFalse(response.context["validlink"])
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "replacement@example.org")
+        self.assertTrue(self.user.check_password("OriginalQuartz!47River"))
+
     def test_shared_email_can_recover_each_account_without_merging_them(self):
         """
         Keep separate accounts and tokens when their saved email is the same
         """
         other = User.objects.create_user("another-researcher", email=self.user.email,
                                          password="AnotherQuartz!56River")
+        AccountProfile.objects.create(user=other, **confirmation_fields(other))
         response = self.client.post(reverse("password_reset"), {
             "email": "  RESEARCHER@EXAMPLE.ORG  ",
         })
@@ -246,10 +266,12 @@ class PasswordRecoveryTests(TestCase):
         """
         Keep provider failures out of account lookup responses and public logs
         """
+        UploadWorkerInstance.objects.create(pk=uuid.uuid4(), heartbeat_at=timezone.now())
         response = Mock(status_code=403)
         with patch("apps.pages.email_backend.requests.post", return_value=response):
             with self.assertLogs("django.contrib.auth", level="ERROR") as logs:
                 known = self.client.post(reverse("password_reset"), {"email": self.user.email}, follow=True)
+                self.assertTrue(deliver_next())
         unknown = self.client.post(reverse("password_reset"), {"email": "missing@example.org"}, follow=True)
         self.assertEqual(known.content, unknown.content)
         self.assertNotIn("private-provider-key", "\n".join(logs.output))
@@ -277,6 +299,7 @@ class PasswordRecoveryTests(TestCase):
         """
         Sanitize SMTP errors while preserving the neutral request response
         """
+        UploadWorkerInstance.objects.create(pk=uuid.uuid4(), heartbeat_at=timezone.now())
         smtp = Mock()
         smtp.sendmail.side_effect = SMTPRecipientsRefused({
             self.user.email: (550, b"private-provider-diagnostic"),
@@ -284,6 +307,7 @@ class PasswordRecoveryTests(TestCase):
         with patch("django.core.mail.backends.smtp.smtplib.SMTP", return_value=smtp):
             with self.assertLogs("django.contrib.auth", level="ERROR") as logs:
                 known = self.client.post(reverse("password_reset"), {"email": self.user.email}, follow=True)
+                self.assertTrue(deliver_next())
         smtp.sendmail.assert_called_once()
         unknown = self.client.post(reverse("password_reset"), {"email": "missing@example.org"}, follow=True)
         self.assertEqual(known.content, unknown.content)

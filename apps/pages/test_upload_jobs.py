@@ -8,9 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.contrib.sessions.models import Session
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import OperationalError
+from django.db import OperationalError, connection
 from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -21,7 +22,7 @@ from .upload_test_data import valid_upload_object, variant_field_names
 from .models import DataNotification, JSONData, RateLimitBucket, UploadJob, UploadWorkerInstance
 from .upload_jobs import (
     _update_file, claim_upload_job, cleanup_upload_jobs, expire_upload_jobs,
-    interrupt_job, job_snapshot, process_upload_job, staging_directory,
+    interrupt_job, job_snapshot, process_upload_job, staging_directory, write_save_progress,
 )
 
 
@@ -106,6 +107,19 @@ class UploadJobTests(TransactionTestCase):
         job.refresh_from_db()
         return job
 
+    def test_conflicting_permissions_and_duplicate_keys_do_not_survive_staging(self):
+        private = self.data("Private")
+        ambiguous = self.data("Conflicting")
+        ambiguous["shared_with"] = ["c", "all"]
+        duplicate = json.dumps(self.data("Duplicate")).encode()[:-1] + b', "shared_with": "all"}'
+        self.assertEqual(self.submit(duplicate, ambiguous, private).status_code, 202)
+        job = self.process()
+        self.assertEqual([report["status"] for report in job.files], ["failed", "failed", "uploaded"])
+        self.assertEqual(JSONData.objects.get().access_type, "c")
+        self.assertFalse(staging_directory(job).exists())
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(reverse("upload_job", args=[job.pk])).status_code, 404)
+
     def test_navigation_and_new_page_recover_one_hundred_confirmed_objects(self):
         """
         Keep processing independent of the request and retain accurate object counts
@@ -128,6 +142,8 @@ class UploadJobTests(TransactionTestCase):
         recovered = self.client.get(reverse("upload_job", args=[job.pk])).json()["job"]
         self.assertEqual(recovered["files"][0]["status"], "uploaded")
         self.assertEqual(recovered["submission_id"], snapshot["submission_id"])
+        self.assertIn("KiB", recovered["usage"])
+        self.assertContains(self.client.get(reverse("upload_json")), f'id="uploadUsage">{recovered["usage"]}</span>')
         self.assertNotIn("storage_name", recovered["files"][0])
         self.assertFalse(staging_directory(job).exists())
 
@@ -149,6 +165,35 @@ class UploadJobTests(TransactionTestCase):
         self.assertEqual(job.files[0]["saved_count"], 100)
         self.assertEqual(list(JSONData.objects.order_by("pk").values_list("data", flat=True)),
                          list(records.values()))
+
+    def test_progress_recovers_when_a_reader_briefly_blocks_replacement(self):
+        self.submit(self.data("Private title"))
+        job = claim_upload_job(self.instance_id)
+        write_save_progress(job, 0, 1, 2)
+        original = os.replace
+        calls = []
+
+        def replace(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                raise PermissionError("Temporary reader")
+            return original(source, target)
+
+        with patch("apps.pages.upload_jobs.os.replace", side_effect=replace):
+            write_save_progress(job, 0, 2, 2)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(json.loads(calls[-1].read_text())["completed"], 2)
+
+    def test_persistent_progress_error_is_bounded_and_cannot_turn_a_save_into_a_failure(self):
+        self.submit(self.data("Private title"))
+        with patch("apps.pages.upload_jobs.os.replace", side_effect=PermissionError("private path")) as replace, \
+                self.assertLogs("apps.pages.upload_jobs", level="WARNING") as logs:
+            job = self.process()
+        self.assertEqual(replace.call_count, 2)
+        self.assertNotIn("private", " ".join(logs.output).casefold())
+        self.assertEqual(job.files[0]["status"], "uploaded")
+        self.assertEqual(JSONData.objects.filter(owner=self.owner).count(), 1)
+        self.assertFalse(staging_directory(job).exists())
 
     def test_saving_progress_is_readable_before_commit_without_claiming_saved_rows(self):
         """
@@ -300,6 +345,22 @@ class UploadJobTests(TransactionTestCase):
             self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
             self.assertEqual((directory / "0.json").stat().st_mode & 0o777, 0o600)
 
+    def test_existing_staging_root_permissions_are_not_overwritten(self):
+        root = Path(self.directory.name)
+        with patch("apps.pages.upload_jobs.os.chmod", wraps=os.chmod) as change_mode:
+            self.assertEqual(self.submit(self.data("one")).status_code, 202)
+        self.assertNotIn(root, [Path(call.args[0]) for call in change_mode.call_args_list])
+
+    @override_settings(DEBUG=True)
+    def test_worker_releases_debug_sql_containing_object_payloads_between_jobs(self):
+        self.submit(self.data("worker memory test"))
+        self.assertEqual(self.process().status, "completed")
+        # A long lived worker has no HTTP request boundary to clear DEBUG queries.
+        self.assertFalse(any(
+            "INSERT INTO" in row["sql"] and JSONData._meta.db_table in row["sql"]
+            for row in connection.queries_log
+        ))
+
     def test_result_write_failure_rolls_back_data_and_notifications(self):
         """
         Never confirm saved objects unless their file result commits atomically
@@ -332,6 +393,17 @@ class UploadJobTests(TransactionTestCase):
         self.assertFalse(JSONData.objects.exists())
         self.assertFalse(DataNotification.objects.exists())
         self.assertEqual(job.files[0]["status"], "failed")
+
+    def test_worker_diagnostics_exclude_file_content_and_database_details(self):
+        self.submit(self.data("Private description"))
+        with patch("apps.pages.views._inspect_upload_file", side_effect=OperationalError("Private description")):
+            with self.assertLogs("apps.pages.upload_jobs", level="ERROR") as logged:
+                job = self.process()
+        self.assertEqual(job.status, "interrupted")
+        self.assertIn("OperationalError", logged.output[0])
+        self.assertIn(str(job.pk), logged.output[0])
+        self.assertNotIn("Private description", logged.output[0])
+        self.assertNotIn("Private description", job.summary)
 
     def test_expired_fence_prevents_late_file_commit(self):
         """
@@ -444,6 +516,21 @@ class UploadJobTests(TransactionTestCase):
         self.assertEqual(job.status, "completed")
         self.assertEqual(JSONData.objects.count(), 1)
         self.assertFalse(staging_directory(job).exists())
+
+    def test_maintenance_drops_expired_sessions_and_rate_buckets_but_keeps_live_ones(self):
+        now = timezone.now()
+        for name, age in (("current", 1), ("expired", -1)):
+            expiry = now + timedelta(hours=age)
+            Session.objects.create(session_key=name, expire_date=expiry, session_data="")
+            RateLimitBucket.objects.create(
+                scope=name, identifier_hash="a" * 64, window_seconds=900, window_id=11, expires_at=expiry,
+            )
+        cleanup_upload_jobs(self.instance_id)
+        self.assertFalse(Session.objects.filter(pk="expired").exists())
+        self.assertFalse(RateLimitBucket.objects.filter(scope="expired").exists())
+        self.assertTrue(Session.objects.filter(pk="current").exists())
+        self.assertTrue(RateLimitBucket.objects.filter(scope="current").exists())
+        self.assertTrue(Session.objects.filter(pk=self.client.session.session_key).exists())
 
     def test_old_results_expire_without_deleting_saved_data(self):
         """

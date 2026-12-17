@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.conf import settings
-from django.contrib.auth import login, update_session_auth_hash
+from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.models import User
 from apps.pages.models import Product
 from django.core import serializers
@@ -21,27 +21,34 @@ from django.db.models import Exists, OuterRef, Q
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.template.loader import render_to_string
 
 from .models import *
 from .object_hdf5 import ObjectStorageError
 from .object_storage import with_object_labels
-from .research_collections import accessible_objects
-from .forms import AccountSettingsForm, ORCIDAccountSetupForm, SignUpForm, JSONUploadForm
+from .research_collections import UNAVAILABLE_SELECTION, accessible_objects, json_export_response, parse_object_ids
+from .forms import AccountSettingsForm, ORCIDAccountSetupForm, JSONUploadForm
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from apps.dyn_api.helpers import validate_json
 from apps.dyn_api.metadata_compat import MECHANICAL_RESULT_GROUPS, field_name, field_value, metadata_view, set_field_value
 from numbers import Number
 
 from .rate_limits import consume_rate_limit, get_client_identifier
-from .session_policy import apply_login_session_policy
-from .my_data_filters import filter_my_data_objects
+from .auth_views import confirm_orcid_action, password_limit_response
+from .password_reset import confirmation_fields
+from .recovery_email import CHALLENGE_KEY, recovery_context
+from .my_data_filters import filter_my_data_objects, listing_records
+from .result_pages import ObjectResults
+from .templatetags.upload_limits import usage_label
 from .collection_navigation import navigation_context, object_graph_links
 from .graph_access import includes_record, read_scope
 from .assistant import help_reply, read_context, sign_context
 from .detail_metadata import VISUALIZED_DETAIL_FIELDS, ordered_metadata_items
 from .mechanical_csv import write_mechanical_csv
 from .advanced_search import (
+    basic_search_content,
     DATA_FIELD_CHOICES,
     DATA_FIELD_TYPES,
     MAX_CONDITIONS,
@@ -72,9 +79,11 @@ from .upload_services import (
     UploadResourceLimitError,
     canonical_json_size,
     consume_upload_progress,
+    existing_identifiers,
     generate_data_identifier,
-    identifier_query,
     iter_save_prepared_json_data,
+    sharing_entries,
+    unique_json_object,
     validate_json_depth,
     validate_upload_files,
 )
@@ -84,6 +93,7 @@ ASSISTANT_MAX_QUESTION_LENGTH = 600
 SHARE_USERNAME_KEY = "username"
 UPLOAD_ISSUE_CATEGORIES = (
     ("invalid_file", "Invalid JSON file", "Fix the JSON syntax."),
+    ("duplicate_key", "Duplicate JSON keys", "Use each key only once within the same JSON object."),
     ("invalid_structure", "Invalid JSON structure", "Use a list or dictionary of data objects."),
     ("conflicting_fields", "Conflicting fields", "Make these values agree"),
     ("empty_file", "No data objects", "Add at least one data object to this file."),
@@ -134,6 +144,14 @@ def index(request):
     return render(request, "pages/index.html")
 
 
+@require_http_methods(["GET", "HEAD"])
+def data_privacy_view(request):
+    """Explain actual account, visibility and retention behavior before registration"""
+    return render(request, "pages/data_privacy.html", {
+        "report_days": settings.UPLOAD_RESULT_RETENTION_DAYS,
+    })
+
+
 def healthz_view(request):
     """Return application readiness based on a live database query"""
     try:
@@ -171,49 +189,10 @@ def sample_page(request):
   return render(request, 'pages/sample-page.html', context)
 
 
-def register_view(request):
-  """
-  Register a new user and start an ordinary fixed login session
-
-  Registration uses the thirty day default without remembered session renewal.
-
-  Parameters
-  ----------
-  request : HttpRequest
-      Request to display or submit the registration form.
-
-  Returns
-  -------
-  HttpResponse
-      Registration form, rate limit response, or redirect after login.
-  """
-  if request.method == "POST":
-    try:
-      decision = consume_rate_limit(
-        "registration",
-        get_client_identifier(request),
-      )
-    except DatabaseError:
-      return HttpResponse("Service unavailable.", status=503)
-
-    if not decision.allowed:
-      response = HttpResponse("Too many requests.", status=429)
-      response["Retry-After"] = str(decision.retry_after_seconds)
-      return response
-
-    form = SignUpForm(request.POST)
-    if form.is_valid():
-      user = form.save()
-      login(request, user)
-      apply_login_session_policy(request)
-      return redirect("search")
-  else:
-    form = SignUpForm()
-
-  return render(request, "accounts/register.html", {"form": form})
-
-
 @login_required
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+@sensitive_variables()
 def account_settings_view(request):
     """
     Update the signed in user's account and optional research details
@@ -228,30 +207,47 @@ def account_settings_view(request):
     HttpResponse
         Settings form or a redirect after saving valid changes.
     """
-    profile, _created = AccountProfile.objects.get_or_create(user=request.user)
-
     if request.method == "POST":
-        form = AccountSettingsForm(request.POST, instance=request.user)
-
-        if form.is_valid():
-            form.save()
-            for field_name in form.profile_field_names:
-                setattr(profile, field_name, form.cleaned_data[field_name])
-            profile.save(update_fields=form.profile_field_names)
-            messages.success(request, "Account settings updated.")
-            return redirect("account_settings")
+        if request.POST.get("current_password"):
+            blocked = password_limit_response(request, username=request.user.username)
+            if blocked is not None:
+                return blocked
+        with transaction.atomic():
+            user = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
+            profile, _ = AccountProfile.objects.select_for_update().get_or_create(user=user)
+            form = AccountSettingsForm(request.POST, instance=user)
+            if form.is_valid():
+                try:
+                    with transaction.atomic():
+                        form.save()
+                except IntegrityError:
+                    form.add_error("username", "A user with that username already exists.")
+                else:
+                    for field_name in form.profile_field_names:
+                        setattr(profile, field_name, form.cleaned_data[field_name])
+                    fields = list(form.profile_field_names)
+                    if "email" in form.changed_data:
+                        for field_name, value in confirmation_fields().items():
+                            setattr(profile, field_name, value)
+                            fields.append(field_name)
+                        request.session.pop(CHALLENGE_KEY, None)
+                    profile.save(update_fields=fields)
+                    messages.success(request, "Account settings updated.")
+                    return redirect("account_settings")
     else:
+        profile, _ = AccountProfile.objects.get_or_create(user=request.user)
         form = AccountSettingsForm(instance=request.user)
 
     return render(
         request,
         "accounts/settings.html",
-        {"form": form, "profile": profile},
+        {"form": form, "profile": profile, "recovery": recovery_context(request, profile)},
     )
 
 
 @login_required
 @require_POST
+@sensitive_post_parameters()
 def orcid_disconnect_view(request):
     """
     Disconnect the current account only when a local password remains available
@@ -269,6 +265,9 @@ def orcid_disconnect_view(request):
     HttpResponse
         Settings redirect with the result or an inactive account refusal.
     """
+    challenge = confirm_orcid_action(request, disconnect=True)
+    if challenge is not None:
+        return challenge
     with transaction.atomic():
         current_user = User.objects.select_for_update().filter(pk=request.user.pk).first()
         if current_user is None or not current_user.is_active:
@@ -306,6 +305,8 @@ def orcid_disconnect_view(request):
 
 @login_required
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+@sensitive_variables()
 def orcid_setup_credentials_view(request):
     """
     Require a chosen username and password before using an ORCID account
@@ -524,6 +525,9 @@ def orcid_connect_view(request):
     """
     Redirect the signed in user to ORCID account linking
     """
+    challenge = confirm_orcid_action(request)
+    if challenge is not None:
+        return challenge
     return _start_orcid_authorization(
         request,
         intent="link",
@@ -534,6 +538,7 @@ def orcid_connect_view(request):
 
 
 @require_GET
+@sensitive_variables()
 def orcid_callback_view(request):
     """
     Complete one consumed ORCID login or route a valid link safely
@@ -619,57 +624,6 @@ def orcid_callback_view(request):
     )
 
 
-def _get_shared_with_entries(data):
-    """
-    Return normalized sharing entries from one JSON object
-
-    Parameters
-    ----------
-    data : dict
-        Parsed JSON data object.
-
-    Returns
-    -------
-    list
-        Sharing entries from the top-level shared_with field.
-    """
-    shared_with = metadata_view(data).get("shared_with", [])
-
-    if isinstance(shared_with, list):
-        return shared_with
-
-    if isinstance(shared_with, dict):
-        return [shared_with]
-
-    return []
-
-
-def _get_upload_access_type(data):
-    """
-    Return the stored access type for an uploaded JSON object
-
-    Parameters
-    ----------
-    data : dict
-        Parsed JSON data object.
-
-    Returns
-    -------
-    str
-        The stored access type, either all or c.
-    """
-    for item in _get_shared_with_entries(data):
-        if not isinstance(item, dict):
-            continue
-
-        access_type = str(item.get("access_type", "c")).strip().casefold()
-
-        if access_type == "all":
-            return "all"
-
-    return "c"
-
-
 def _get_share_username(item):
     """
     Return the username value from one sharing entry
@@ -687,7 +641,8 @@ def _get_share_username(item):
     if not isinstance(item, dict):
         return ""
 
-    return str(item.get(SHARE_USERNAME_KEY, "")).strip()
+    username = item.get(SHARE_USERNAME_KEY)
+    return username.strip() if isinstance(username, str) else ""
 
 
 def _add_upload_issue(upload_issues, category, message="", fields=()):
@@ -838,7 +793,7 @@ def _get_upload_issue_messages(upload_files):
     return [render_to_string("includes/upload_issue_report.html", {"upload_files": files})]
 
 
-def _resolve_upload_access_metadata(data, owner):
+def _resolve_upload_access_metadata(data, owner, account_cache):
     """
     Resolve upload access type and username sharing metadata
 
@@ -848,6 +803,8 @@ def _resolve_upload_access_metadata(data, owner):
         Parsed JSON data object.
     owner : User
         User uploading the data object.
+    account_cache : dict
+        Username matches for this file, rechecked under lock when saving.
 
     Returns
     -------
@@ -857,9 +814,15 @@ def _resolve_upload_access_metadata(data, owner):
     users = []
     issues = []
     seen_user_ids = set()
-    access_type = _get_upload_access_type(data)
+    entries, permissions = sharing_entries(data)
+    access_type = "all" if permissions == {"all"} else "c"
+    if {"all", "c"} <= permissions:
+        issues.append((
+            "invalid_access",
+            'shared_with cannot combine public and private entries. Choose either "all" or "c".',
+        ))
 
-    for index, item in enumerate(_get_shared_with_entries(data), start=1):
+    for index, item in enumerate(entries, start=1):
         if not isinstance(item, dict):
             issues.append(
                 (
@@ -897,7 +860,7 @@ def _resolve_upload_access_metadata(data, owner):
         has_username_key = SHARE_USERNAME_KEY in item
         username = _get_share_username(item)
 
-        if access_type == "all":
+        if "all" in permissions:
             if has_username_key:
                 issues.append(
                     (
@@ -908,9 +871,6 @@ def _resolve_upload_access_metadata(data, owner):
                         ),
                     )
                 )
-            continue
-
-        if item_access_type == "all":
             continue
 
         if not has_username_key:
@@ -925,7 +885,9 @@ def _resolve_upload_access_metadata(data, owner):
             )
             continue
 
-        share_user = _find_share_user(username)
+        if username not in account_cache:
+            account_cache[username] = _find_share_user(username)
+        share_user = account_cache[username]
 
         if share_user is None:
             issues.append(
@@ -957,23 +919,6 @@ def _resolve_upload_access_metadata(data, owner):
         seen_user_ids.add(share_user.pk)
 
     return access_type, users, issues
-
-
-def _identifier_exists(identifier):
-    """
-    Return True when an identifier already exists in stored JSON data
-
-    Parameters
-    ----------
-    identifier : str
-        Top-level JSON identifier to check.
-
-    Returns
-    -------
-    bool
-        True when any JSONData row already stores this identifier.
-    """
-    return JSONData.objects.filter(identifier_query(identifier)).exists()
 
 
 def _get_data_object_display_title(data_object):
@@ -1021,7 +966,7 @@ def _upload_label(value):
     """
     if not isinstance(value, str):
         return ""
-    return value.encode("utf-8", errors="replace").decode("utf-8")
+    return value.replace("\x00", "\ufffd").encode("utf-8", errors="replace").decode("utf-8")
 
 
 def _prepare_upload_file(objects, owner, file_report, object_depth, saved_identifiers):
@@ -1062,7 +1007,8 @@ def _prepare_upload_file(objects, owner, file_report, object_depth, saved_identi
             "issues": {},
         })
 
-    seen_identifiers = set()
+    first_reports = {}
+    account_cache = {}
     prepared_objects = []
     prepared_reports = {}
     for completed, (obj, object_report) in enumerate(zip(objects, file_report["objects"])):
@@ -1088,7 +1034,7 @@ def _prepare_upload_file(objects, owner, file_report, object_depth, saved_identi
                 shared_with = field_value(obj, "shared_with", [])
                 validate_json_depth(shared_with, initial_depth=depth + 1)
                 canonical_json_size(shared_with)
-            access_type, shared_users, access_issues = _resolve_upload_access_metadata(obj, owner)
+            access_type, shared_users, access_issues = _resolve_upload_access_metadata(obj, owner, account_cache)
             if any(category == "invalid_share_structure" for category, _ in access_issues):
                 structure = object_report["issues"].get("invalid_structure")
                 if structure:
@@ -1113,18 +1059,13 @@ def _prepare_upload_file(objects, owner, file_report, object_depth, saved_identi
             set_field_value(obj, "identifier", identifier)
             size_bytes = canonical_json_size(obj)
 
-        if identifier in seen_identifiers or identifier in saved_identifiers:
+        if identifier in first_reports or identifier in saved_identifiers:
             _add_upload_issue(
                 object_report["issues"], "duplicate_identifier",
                 f'Identifier "{identifier}" is used more than once in this upload.',
             )
-        elif _identifier_exists(identifier):
-            _add_upload_issue(
-                object_report["issues"], "duplicate_identifier",
-                f'Identifier "{identifier}" already exists.',
-            )
-
-        seen_identifiers.add(identifier)
+        else:
+            first_reports[identifier] = object_report
         candidate = PreparedJSONData(
             data=obj, access_type=access_type, shared_users=tuple(shared_users),
             size_bytes=size_bytes,
@@ -1133,6 +1074,11 @@ def _prepare_upload_file(objects, owner, file_report, object_depth, saved_identi
             prepared_objects.append(candidate)
             prepared_reports[identifier] = object_report
 
+    for identifier in existing_identifiers(first_reports):
+        _add_upload_issue(
+            first_reports[identifier]["issues"], "duplicate_identifier",
+            f'Identifier "{identifier}" already exists.',
+        )
     yield "validating", len(objects), len(objects)
     return prepared_objects, prepared_reports
 
@@ -1159,7 +1105,7 @@ def _inspect_upload_file(uploaded_file, file_report):
     """
     try:
         validate_upload_files([uploaded_file])
-        payload = json.load(uploaded_file)
+        payload = json.load(uploaded_file, object_pairs_hook=unique_json_object)
     except UploadResourceLimitError as error:
         _add_upload_issue(file_report["issues"], error.category, str(error))
         return None
@@ -1254,7 +1200,7 @@ def _iter_process_upload_file(owner, file_report, uploaded_file, object_depth,
     """
     yield "parsing", 0, None
     uploaded_file.seek(0)
-    payload = json.load(uploaded_file)
+    payload = json.load(uploaded_file, object_pairs_hook=unique_json_object)
     if isinstance(object_depth, list):
         objects = objects_at_paths(payload, object_depth)
     elif object_depth == 0:
@@ -1348,6 +1294,7 @@ def _upload_progress(upload_files, parsed_files, owner):
     reports = _get_upload_issue_messages(upload_files)
     yield {
         "type": "complete", "summary": summary, "level": level,
+        "usage": usage_label(owner.pk),
         "report_html": reports[0] if reports else "",
     }
 
@@ -1480,12 +1427,12 @@ def _format_summary_value(value):
         formatted_items = []
         for item in value[:3]:
             if isinstance(item, dict):
-                formatted_items.append(
+                formatted_items.append(_format_summary_value(
                     item.get("name")
                     or item.get("creator_name")
                     or item.get("author")
                     or str(item)
-                )
+                ))
             else:
                 formatted_items.append(str(item))
 
@@ -1495,7 +1442,7 @@ def _format_summary_value(value):
         return text
 
     if isinstance(value, dict):
-        return value.get("name") or value.get("identifier") or str(value)
+        return _format_summary_value(value.get("name") or value.get("identifier") or str(value))
 
     return str(value)
 
@@ -1609,92 +1556,6 @@ def _split_keyword_terms(keyword):
     Split the basic search keyword into required terms
     """
     return [term for term in keyword.casefold().split() if term]
-
-
-def _is_meaningful_search_string(value):
-    """
-    Return True when a string is useful for basic search
-    """
-    text = str(value).strip()
-
-    if not text:
-        return False
-
-    if text.replace(".", "", 1).replace("-", "", 1).isdigit():
-        return False
-
-    return True
-
-
-def _is_technical_search_key(key):
-    """
-    Return True for JSON keys that should not feed basic search
-    """
-    return str(key).strip().casefold() in {
-        "$schema",
-        "input_path",
-        "results_path",
-    }
-
-
-def _is_identifier_search_key(key):
-    """
-    Return True for keys whose values are meaningful identifiers
-    """
-    normalized_key = str(key).strip().casefold()
-    return normalized_key == "identifier" or normalized_key.endswith("_id")
-
-
-def _collect_basic_search_values(value, key=""):
-    """
-    Collect meaningful text values from JSON while skipping numeric-only data
-
-    Parameters
-    ----------
-    value : object
-        JSON value or container to inspect.
-    key : str, optional
-        Parent field name used to identify technical fields and identifiers.
-
-    Returns
-    -------
-    list
-        Meaningful values included in the basic keyword search.
-    """
-    if _is_technical_search_key(key):
-        return []
-
-    if value is None or value == "":
-        return []
-
-    if isinstance(value, str):
-        if _is_identifier_search_key(key):
-            return [value.strip()] if value.strip() else []
-
-        return [value.strip()] if _is_meaningful_search_string(value) else []
-
-    if _is_number_value(value):
-        if _is_identifier_search_key(key):
-            return [str(value)]
-
-        return []
-
-    if isinstance(value, list):
-        if value and all(type(item) in (int, float) or _is_number_value(item) for item in value):
-            return []
-
-        values = []
-        for item in value:
-            values.extend(_collect_basic_search_values(item, key=key))
-        return values
-
-    if isinstance(value, dict):
-        values = []
-        for child_key, item in value.items():
-            values.extend(_collect_basic_search_values(item, key=child_key))
-        return values
-
-    return [str(value)] if _is_meaningful_search_string(value) else []
 
 
 def _assistant_text(value):
@@ -2046,9 +1907,10 @@ def _build_basic_search_text(obj, access_text, data=None):
     """
     if data is None:
         data = metadata_view(obj.data)
-    values = _collect_basic_search_values(data)
-    values.extend([obj.owner.username, access_text])
-    return " ".join(str(value) for value in values if str(value).strip()).casefold()
+    text = getattr(obj, "keyword_text", None)
+    if text is None:
+        text = basic_search_content(data)
+    return f"{text} {obj.owner.username} {access_text}".casefold()
 
 
 def _build_search_text(obj, field):
@@ -2207,28 +2069,6 @@ def _get_access_badges(obj):
     return badges
 
 
-def _is_shared_with_user(data, user):
-    """
-    Return True when the JSON object is explicitly shared with the user
-    """
-    shared_with = data.get("shared_with", [])
-
-    if not isinstance(shared_with, list):
-        return False
-
-    username = (user.username or "").strip().casefold()
-
-    for item in shared_with:
-        if not isinstance(item, dict):
-            continue
-
-        share_username = str(item.get(SHARE_USERNAME_KEY, "")).strip().casefold()
-        if username and username == share_username:
-            return True
-
-    return False
-
-
 def _user_can_access_object(obj, user):
     """
     Return True when the user is allowed to access this object
@@ -2273,7 +2113,7 @@ def _user_has_specific_share(obj, user):
     return False
 
 
-def _find_share_user(identifier):
+def _find_share_user(identifier, *, lock=False):
     """
     Find a user by username
 
@@ -2289,20 +2129,23 @@ def _find_share_user(identifier):
     """
     value = (identifier or "").strip()
 
-    if not value:
+    if not value or len(value) > 150 or "\x00" in value:
         return None
 
-    return User.objects.filter(username__iexact=value).first()
+    accounts = User.objects.filter(username__iexact=value)
+    if lock:
+        accounts = accounts.select_for_update()
+    matches = list(accounts.order_by("pk")[:2])
+    if len(matches) == 1 and matches[0].is_active:
+        return matches[0]
+    return None
 
 
 def _list_records(queryset):
-    """Read one authorized record at a time without retaining its decoded arrays"""
+    """Keep live sharing indicators separate from cached descriptive fields"""
     shares = JSONData.shared_users.through.objects.filter(jsondata_id=OuterRef("pk"))
-    rows = queryset.select_related("owner").defer("collection_summary").annotate(has_shared_users=Exists(shares))
-    for obj in rows.iterator(chunk_size=1):
-        yield obj
-        # A later explicit data access can reload the complete object.
-        obj.__dict__.pop("data", None)
+    rows = queryset.select_related("owner").annotate(has_shared_users=Exists(shares))
+    return listing_records(rows)
 
 
 @login_required
@@ -2325,7 +2168,8 @@ def json_data_list_view(request):
     data_objects = _list_records(
         JSONData.objects.filter(owner=request.user).order_by("-uploaded_at", "-pk"),
     )
-    filtered = filter_my_data_objects(data_objects, request.GET, prepare=_prepare_list_object)
+    results = ObjectResults(request.GET)
+    filtered = filter_my_data_objects(data_objects, request.GET, prepare=_prepare_list_object, results=results)
 
     context = {
         **filtered,
@@ -2342,39 +2186,39 @@ def json_data_list_view(request):
         "show_bulk_export": True,
     }
     context.update(navigation_context(request))
-    return render(request, "pages/data_list.html", context)
+    return results.render(request, "pages/data_list.html", context)
 
 
 @login_required
 @require_POST
 def export_selected_my_data_objects_view(request):
-    """
-    Export selected data objects owned by the current user
-    """
-    selected_ids = request.POST.getlist("selected_objects")
-    exported_objects = []
+    """Export selected data objects owned by the current user"""
+    return _export_selected_json(request, owned_only=True)
 
-    for raw_id in selected_ids:
-        try:
-            object_id = int(raw_id)
-        except (TypeError, ValueError):
-            continue
 
-        try:
-            obj = JSONData.objects.get(pk=object_id, owner=request.user)
-        except JSONData.DoesNotExist:
-            continue
+def _bulk_records(request, owned_only):
+    """Keep live grants in the queryset used for each subsequent read"""
+    if owned_only:
+        return JSONData.objects.filter(owner=request.user)
+    return accessible_objects(request.user)
 
-        exported_objects.append(obj.data or {})
 
-    if not exported_objects:
-        messages.error(request, "Select at least one of your data objects to export.")
-        return redirect("json_data_list")
+def _export_selected_json(request, *, owned_only):
+    """Check selected IDs without loading data, then stream one authorized record at a time"""
+    back = "json_data_list" if owned_only else "search"
+    try:
+        ids = parse_object_ids(request.POST.getlist("selected_objects"), limit=settings.MAX_BULK_OBJECTS)
+    except ValueError as error:
+        messages.error(request, str(error))
+        return redirect(back)
 
-    content = json.dumps(exported_objects, indent=2, ensure_ascii=False)
-    response = HttpResponse(content, content_type="application/json")
-    response["Content-Disposition"] = 'attachment; filename="my_data_objects.json"'
-    return response
+    records = _bulk_records(request, owned_only)
+    allowed = set(records.filter(pk__in=ids).values_list("pk", flat=True))
+    if not allowed or (not owned_only and len(allowed) != len(ids)):
+        messages.error(request, UNAVAILABLE_SELECTION)
+        return redirect(back)
+    filename = "my_data_objects.json" if owned_only else "selected_data_objects.json"
+    return json_export_response(records, filename, ordered_ids=[pk for pk in ids if pk in allowed])
 
 
 @login_required
@@ -2396,17 +2240,10 @@ def delete_selected_my_data_objects_view(request):
     HttpResponse
         Redirect to My Data with the actual deletion result.
     """
-    selected_ids = request.POST.getlist("selected_objects")
-    object_ids = []
-
-    for raw_id in selected_ids:
-        try:
-            object_ids.append(int(raw_id))
-        except (TypeError, ValueError):
-            continue
-
-    if not object_ids:
-        messages.error(request, "Select at least one of your data objects to delete.")
+    try:
+        object_ids = parse_object_ids(request.POST.getlist("selected_objects"), limit=settings.MAX_BULK_OBJECTS)
+    except ValueError as error:
+        messages.error(request, str(error))
         return redirect("json_data_list")
 
     data_objects = JSONData.objects.filter(pk__in=object_ids, owner=request.user)
@@ -2417,7 +2254,7 @@ def delete_selected_my_data_objects_view(request):
         messages.error(request, "Select at least one of your data objects to delete.")
         return redirect("json_data_list")
 
-    data_objects.filter(pk__in=locked_ids).delete()
+    data_objects.filter(pk__in=locked_ids).only("pk").delete()
     messages.success(request, f"Deleted {deleted_count} data object(s).")
     return redirect("json_data_list")
 
@@ -2430,10 +2267,10 @@ def _get_shared_with_me_objects(user):
         JSONData.objects
         .filter(shared_users=user, access_type="c")
         .exclude(owner=user)
-        .order_by("-uploaded_at")
+        .order_by("-uploaded_at", "-pk")
     )
 
-    return [_prepare_list_object(obj) for obj in _list_records(data_objects)]
+    return [_prepare_list_object(obj, data=obj.list_fields) for obj in _list_records(data_objects)]
 
 
 def _get_share_events(user):
@@ -2444,6 +2281,7 @@ def _get_share_events(user):
         DataNotification.objects
         .filter(
             actor=user,
+            data_object__owner=user,
             notification_type=DataNotification.TYPE_SHARED_DATA,
         )
         .select_related("recipient", "data_object", "data_object__owner")
@@ -2487,8 +2325,7 @@ def notification_list_view(request):
     Display notifications for the signed-in user
     """
     notifications = with_object_labels(
-        DataNotification.objects
-        .filter(recipient=request.user)
+        DataNotification.for_recipient(request.user)
         .select_related("actor", "data_object", "data_object__owner")
         .order_by("is_read", "-created_at"),
         prefix="data_object__",
@@ -2508,9 +2345,10 @@ def notification_open_view(request, pk):
     Mark one notification read and open its data object
     """
     notification = get_object_or_404(
-        DataNotification.objects.select_related("data_object").defer("data_object__data", "data_object__hdf5_payload"),
+        DataNotification.for_recipient(request.user).select_related("data_object").defer(
+            "data_object__data", "data_object__hdf5_payload", "data_object__collection_summary",
+        ),
         pk=pk,
-        recipient=request.user,
     )
 
     if not _user_can_access_object(notification.data_object, request.user):
@@ -2529,10 +2367,7 @@ def notification_mark_all_read_view(request):
     """
     Mark all notifications read for the signed-in user
     """
-    DataNotification.objects.filter(
-        recipient=request.user,
-        is_read=False,
-    ).update(is_read=True)
+    DataNotification.for_recipient(request.user).filter(is_read=False).update(is_read=True)
 
     messages.success(request, "All notifications marked as read.")
     return redirect("notification_list")
@@ -2602,7 +2437,7 @@ def search_view(request):
         key: _split_keyword_terms(value) for key, value in common_queries.items()
     }
 
-    filtered_objects = []
+    results = ObjectResults(request.GET)
     shares = JSONData.shared_users.through.objects.filter(jsondata_id=OuterRef("pk"))
     data_objects = (
         JSONData.objects
@@ -2611,8 +2446,8 @@ def search_view(request):
             shared_with_viewer=Exists(shares.filter(user_id=request.user.pk)),
         )
         .filter(Q(owner=request.user) | Q(access_type="all") | Q(shared_with_viewer=True))
-        .select_related("owner")
-        .order_by("-uploaded_at", "-pk")
+        .select_related("owner").defer("owner__email", "owner__password")
+        .order_by("access_type", "-uploaded_at", "-pk")
     )
     if access == "public":
         data_objects = data_objects.filter(access_type="all")
@@ -2622,11 +2457,19 @@ def search_view(request):
         data_objects = data_objects.filter(owner=request.user, access_type="c")
     elif access == "shared_with_me":
         data_objects = data_objects.filter(shared_with_viewer=True).exclude(owner=request.user).exclude(access_type="all")
+    access_only = not (keyword_terms or conditions or any(common_terms.values()))
     if not search_performed or search_errors:
         data_objects = data_objects.none()
+    elif access_only:
+        data_objects = results.database_page(data_objects)
 
-    for obj in data_objects.iterator(chunk_size=1):
-        data = metadata_view(obj.data)
+    # Phase text can include nested parameters. It and advanced conditions need
+    # the original object even when a short list summary is available.
+    use_listing = not (conditions or common_terms["phase"])
+    rows = (listing_records(data_objects, require_text=bool(keyword_terms)) if use_listing
+            else data_objects.defer("collection_summary").iterator(chunk_size=1))
+    for obj in rows:
+        data = obj.list_fields if use_listing else metadata_view(obj.data)
         try:
             specifically_shared = (
                 obj.owner_id != request.user.id
@@ -2661,15 +2504,14 @@ def search_view(request):
                 if not matches_whole_words((text,), terms):
                     common_match = False
                     break
-            if not common_match or not matches_conditions(obj.data, conditions):
+            if not common_match or (conditions and not matches_conditions(obj.data, conditions)):
                 continue
 
-            filtered_objects.append(_prepare_list_object(obj, data=data))
+            if access_only or results.includes_next_match():
+                results.rows.append(_prepare_list_object(obj, data=data))
         finally:
             # keep only the identifier after building or skipping this result
             obj.data = {"identifier": data.get("identifier")}
-
-    filtered_objects.sort(key=lambda obj: obj.access_type != "all")
 
     field_options = [get_field_option(value) for value, label in DATA_FIELD_CHOICES]
     option_labels = {option["value"]: option["label"] for option in field_options}
@@ -2711,8 +2553,6 @@ def search_view(request):
 
     context = {
         "segment": "search",
-        "data_objects": filtered_objects,
-        "result_count": len(filtered_objects),
         "search_performed": search_performed,
         "keyword": keyword,
         "title": title,
@@ -2731,7 +2571,7 @@ def search_view(request):
         "max_conditions": MAX_CONDITIONS,
     }
     context.update(navigation_context(request))
-    return render(request, "pages/search.html", context)
+    return results.render(request, "pages/search.html", context)
 
 
 @login_required
@@ -2786,41 +2626,8 @@ def search_live_data_objects_view(request):
 @login_required
 @require_POST
 def export_selected_search_results_view(request):
-    """
-    Export selected accessible data objects as a JSON file
-    """
-    selected_ids = request.POST.getlist("selected_objects")
-    exported_objects = []
-
-    for raw_id in selected_ids:
-        try:
-            object_id = int(raw_id)
-        except (TypeError, ValueError):
-            continue
-
-        try:
-            obj = (
-                accessible_objects(request.user)
-                .select_related("owner")
-                .prefetch_related("shared_users")
-                .get(pk=object_id)
-            )
-        except JSONData.DoesNotExist:
-            continue
-
-        if not _user_can_access_object(obj, request.user):
-            continue
-
-        exported_objects.append(obj.data or {})
-
-    if not exported_objects:
-        messages.error(request, "Select at least one accessible data object to export.")
-        return redirect("search")
-
-    content = json.dumps(exported_objects, indent=2, ensure_ascii=False)
-    response = HttpResponse(content, content_type="application/json")
-    response["Content-Disposition"] = 'attachment; filename="selected_data_objects.json"'
-    return response
+    """Export a checked selection in the order shown in search"""
+    return _export_selected_json(request, owned_only=False)
 
 
 @login_required
@@ -2829,18 +2636,16 @@ def json_data_export_view(request, pk):
     Export one accessible JSON data object
     """
     obj = get_object_or_404(
-        accessible_objects(request.user).select_related("owner").prefetch_related("shared_users"),
+        accessible_objects(request.user).select_related("owner").defer("owner__email", "owner__password"),
         pk=pk,
     )
 
     if not _user_can_access_object(obj, request.user):
         raise Http404("Data object not found")
 
-    content = json.dumps(obj.data or {}, indent=2, ensure_ascii=False)
+    content = json.dumps(obj.data, indent=2, ensure_ascii=False)
     response = HttpResponse(content, content_type="application/json")
-    response["Content-Disposition"] = (
-        f'attachment; filename="{_build_data_object_filename(obj)}"'
-    )
+    response["Content-Disposition"] = content_disposition_header(True, _build_data_object_filename(obj))
     return response
 
 
@@ -2973,28 +2778,15 @@ def _export_selected_mechanical_csv(request, owned_only=False):
     back = "json_data_list" if owned_only else "search"
     raw_ids = request.POST.getlist("selected_objects")
     try:
-        if not raw_ids or len(raw_ids) > 1000:
-            raise ValueError("Select between 1 and 1,000 data objects to export as CSV.")
-        try:
-            ids = list(dict.fromkeys(int(value) for value in raw_ids))
-        except (TypeError, ValueError):
-            raise ValueError("Some selected objects are unavailable. Refresh the list and select them again.")
-        if any(value < 1 or value > 2**63 - 1 for value in ids):
-            raise ValueError("Some selected objects are unavailable. Refresh the list and select them again.")
-        objects = JSONData.objects.filter(pk__in=ids)
-        if owned_only:
-            objects = objects.filter(owner=request.user)
-        else:
-            objects = objects.filter(
-                Q(owner=request.user) | Q(access_type="all") | Q(shared_users=request.user)
-            ).distinct()
+        ids = parse_object_ids(raw_ids, limit=settings.MAX_BULK_OBJECTS)
+        objects = _bulk_records(request, owned_only).filter(pk__in=ids)
         if set(objects.values_list("pk", flat=True)) != set(ids):
-            raise ValueError("Some selected objects are unavailable. Refresh the list and select them again.")
+            raise ValueError(UNAVAILABLE_SELECTION)
         return _build_mechanical_csv_download(
             (objects.get(pk=pk) for pk in ids), as_zip=len(ids) > 1,
         )
     except (ValueError, JSONData.DoesNotExist) as error:
-        message = str(error) if isinstance(error, ValueError) else "Some selected objects are unavailable. Refresh the list and select them again."
+        message = str(error) if isinstance(error, ValueError) else UNAVAILABLE_SELECTION
         messages.error(request, message)
         return redirect(back)
 
@@ -4392,8 +4184,21 @@ def json_data_sharing_view(request, pk):
     HttpResponse
         Redirect to the detail page.
     """
-    obj = get_object_or_404(JSONData.objects.select_for_update(), pk=pk, owner=request.user)
+    obj = get_object_or_404(
+        JSONData.objects.select_for_update().only("id", "owner", "access_type"), pk=pk, owner=request.user,
+    )
     action = request.POST.get("action", "").strip()
+
+    if action == "make_private":
+        if obj.access_type == "all" and request.POST.get("confirm_private") == "yes":
+            # Never reactivate legacy recipients when withdrawing public access.
+            obj.shared_users.clear()
+            obj.access_type = "c"
+            obj.save(update_fields=["access_type"])
+            messages.success(request, "Only you can now access this object.")
+        elif obj.access_type == "all":
+            messages.error(request, "Confirm that you want to end public access.")
+        return redirect("json_data_detail", pk=obj.pk)
 
     if action == "add_user":
         if obj.access_type == "all":
@@ -4404,7 +4209,7 @@ def json_data_sharing_view(request, pk):
             return redirect("json_data_detail", pk=obj.pk)
 
         username = request.POST.get("share_user", "")
-        share_user = _find_share_user(username)
+        share_user = _find_share_user(username, lock=True)
 
         if share_user is None:
             messages.error(request, "No user was found with that username.")
@@ -4424,8 +4229,10 @@ def json_data_sharing_view(request, pk):
         return redirect("json_data_detail", pk=obj.pk)
 
     if action == "remove_user":
-        user_id = request.POST.get("user_id")
-        share_user = get_object_or_404(User, pk=user_id)
+        user_id = request.POST.get("user_id", "")
+        if not user_id.isascii() or not user_id.isdecimal() or len(user_id) > 19:
+            raise Http404
+        share_user = get_object_or_404(obj.shared_users, pk=user_id)
         obj.shared_users.remove(share_user)
         messages.success(request, f"Removed sharing for {share_user.username}.")
         return redirect("json_data_detail", pk=obj.pk)
@@ -4487,7 +4294,7 @@ def json_data_detail_view(request, pk):
         Detail page for an accessible record.
     """
     obj = get_object_or_404(
-        accessible_objects(request.user).select_related("owner").prefetch_related("shared_users"),
+        accessible_objects(request.user).select_related("owner").defer("owner__email", "owner__password"),
         pk=pk,
     )
 
@@ -4542,7 +4349,7 @@ def json_data_detail_view(request, pk):
         "mechanical_bc_items": mechanical_bc_items,
         "mechanical_bc_tensors": [item for item in mechanical_bc_items if item.get("is_tensor_load")],
         "mechanical_bc_groups": _group_mechanical_bc_items(mechanical_bc_items),
-        "shared_users": obj.shared_users.order_by("username"),
+        "shared_users": obj.shared_users.only("id", "username").order_by("username") if is_owner else (),
         "detail_back_url_name": detail_back_url_name,
         "detail_back_label": detail_back_label,
         "detail_breadcrumb_label": detail_breadcrumb_label,

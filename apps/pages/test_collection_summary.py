@@ -100,12 +100,30 @@ class CollectionSummaryTests(TestCase):
         self.assertNotIn("total_strain", summary)
         self.assertNotIn("extra", summary)
         self.assertTrue(all(isinstance(value, str) for key, value in summary.items()
-                            if key not in {"groups", "summary_version", "comparison", "parameter_map"}))
+                            if key not in {"groups", "summary_version", "comparison", "parameter_map", "listing"}))
+        self.assertEqual(summary["listing"]["phase"], ["Copper"])
+        self.assertNotIn("stress", summary["listing"])
         self.assertEqual(summary["summary_version"], 3)
         self.assertEqual(summary["parameter_map"]["version"], 1)
         self.record.refresh_from_db()
         self.assertEqual(self.record.data, original)
         self.assertEqual(self.record.collection_summary, summary)
+
+    def test_operator_adds_list_fields_once_and_never_duplicates_large_series(self):
+        legacy = self.record.collection_summary.copy()
+        legacy.pop("listing", None)
+        JSONData.objects.filter(pk=self.record.pk).update(collection_summary=legacy)
+        large = JSONData.objects.create(owner=self.owner, data={"keywords": ["x" * 25000]})
+        numeric = JSONData.objects.create(owner=self.owner, data={"software": list(range(8192))})
+        for expected in [1, 0]:
+            output = StringIO()
+            call_command("backfill_collection_summaries", all=True, stdout=output)
+            self.assertIn(f"Prepared {expected} summaries. 0 records still need summaries.", output.getvalue())
+        self.record.refresh_from_db()
+        self.assertEqual(self.record.collection_summary["listing"]["title"], "Copper cyclic run")
+        for obj in [large, numeric]:
+            self.assertIsNone(obj.collection_summary["listing"])
+        self.assertNotIn("listing", self.graph()["object_rows"][0])
 
     def test_data_save_refreshes_summary_and_keeps_access_only_save_small(self):
         """

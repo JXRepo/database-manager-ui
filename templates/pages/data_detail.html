@@ -361,6 +361,7 @@ details[open] > .detail-group-summary {
 }
 
 .sharing-user-name {
+  overflow-wrap: anywhere;
   color: #374151;
   font-weight: 600;
 }
@@ -1963,13 +1964,29 @@ details[open] > .detail-group-summary {
                 <div class="sharing-empty">
                   Public data objects are available through Search. Specific sharing is only available for private data.
                 </div>
+                <details class="mt-2">
+                  <summary class="text-primary">Make private</summary>
+                  <form method="post" action="{% url 'json_data_sharing' data_object.id %}" class="mt-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="make_private">
+                    <p class="small mb-2">Only you will have access. Previous downloads cannot be recalled.
+                      You can share privately afterward. This page cannot publish the object again.</p>
+                    <label class="d-block mb-2">
+                      <input type="checkbox" name="confirm_private" value="yes" required>
+                      End public access and remove any previous recipients.
+                    </label>
+                    <button class="btn btn-outline-primary btn-sm" type="submit">Confirm private access</button>
+                  </form>
+                </details>
               {% else %}
+                <p class="small text-muted mb-2">Original sharing metadata stays in JSON exports.
+                  Review <code>shared_with</code> before uploading a copy.</p>
                 <form method="post" action="{% url 'json_data_sharing' data_object.id %}" class="sharing-add-form">
                   {% csrf_token %}
                   <input type="hidden" name="action" value="add_user">
                   <input
                     type="text"
-                    name="share_user"
+                    name="share_user" maxlength="150" required
                     class="form-control form-control-sm"
                     placeholder="Username"
                     aria-label="Username"
@@ -1983,7 +2000,7 @@ details[open] > .detail-group-summary {
                   {% for user in shared_users %}
                     <div class="sharing-user-row">
                       <span class="sharing-user-name">
-                        {{ user.username }}{% if user.email %} - {{ user.email }}{% endif %}
+                        {{ user.username }}
                       </span>
                       <form method="post" action="{% url 'json_data_sharing' data_object.id %}" class="m-0">
                         {% csrf_token %}
@@ -2021,7 +2038,7 @@ details[open] > .detail-group-summary {
               <button
                 type="submit"
                 class="btn btn-outline-danger btn-sm"
-                onclick="return confirm('Are you sure you want to delete this data object?');"
+                data-confirm-delete="Are you sure you want to delete this data object?"
               >
                 Delete
               </button>
@@ -2038,18 +2055,18 @@ details[open] > .detail-group-summary {
 
 
 {% if detail_tab != 'graph' %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script type="importmap">
+<script src="{% static 'vendor/chart.js/chart.umd.min.js' %}"></script>
+<script type="importmap" nonce="{{ request.script_nonce }}">
   {
     "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.167.1/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.167.1/examples/jsm/"
+      "three": "{% static 'vendor/three/three.module.min.js' %}",
+      "three/addons/controls/OrbitControls.js": "{% static 'vendor/three/OrbitControls.js' %}"
     }
   }
 </script>
 <script type="module" src="{% static "assets/js/mechanical-bc-viewer.js" %}"></script>
 
-<script>
+<script nonce="{{ request.script_nonce }}">
   const plotVariables = JSON.parse(
     document.getElementById("plot-variables-data").textContent
   );

@@ -1,7 +1,9 @@
 """Verify the stored object image, legacy reads and transactional writes"""
 
+import gc
 import io
 import json
+import weakref
 from unittest.mock import patch
 
 import h5py
@@ -24,6 +26,23 @@ from .upload_test_data import valid_upload_object
 
 
 class ObjectCodecTests(SimpleTestCase):
+    def test_encoded_series_are_released_without_waiting_for_a_cyclic_collection(self):
+        class Measurements(list):
+            pass
+
+        enabled = gc.isenabled()
+        try:
+            gc.disable()
+            values = Measurements(float(i) for i in range(5000))
+            submitted = weakref.ref(values)
+            image = encode_object({"measurements": {"series": values}})
+            del values
+            self.assertTrue(submitted() is None, "A completed HDF5 write retained the original series")
+        finally:
+            if enabled:
+                gc.enable()
+        self.assertEqual(len(decode_object(image)["measurements"]["series"]), 5000)
+
     def test_numeric_types_nested_paths_order_and_unequal_lengths(self):
         values = [0.0, -0.0, 5e-324, -2.0000000000000004, 1.7976931348623157e308] * 25
         data = {
@@ -110,6 +129,26 @@ class StoredObjectTests(TestCase):
             self.assertEqual(self.client.get(reverse("json_data_export", args=[obj.pk])).json(), expected)
         records.first().delete()
         self.assertEqual(records.get().data, second)
+
+    def test_unreadable_private_image_gives_safe_feedback_only_to_an_authorized_reader(self):
+        record = JSONData.objects.create(owner=self.owner, data={"title": "Private record"})
+        other = JSONData.objects.create(owner=self.owner, data={"title": "Intact"})
+        JSONData._base_manager.filter(pk=record.pk).update(hdf5_payload=b"private diagnostics")
+        for route in ("json_data_detail", "json_data_export"):
+            path = reverse(route, args=[record.pk])
+            self.client.force_login(self.viewer)
+            self.assertEqual(self.client.get(path).status_code, 404)
+            self.client.force_login(self.owner)
+            result = self.client.get(path)
+            self.assertContains(result, "temporarily unavailable", status_code=503)
+            self.assertNotContains(result, "private diagnostics", status_code=503)
+            self.assertNotContains(result, "Private record", status_code=503)
+            self.assertIn("no-store", result.headers["Cache-Control"])
+            self.assertNotIn("Content-Disposition", result.headers)
+            api = self.client.get(path, HTTP_ACCEPT="application/json")
+            self.assertEqual(api.status_code, 503)
+            self.assertIn("temporarily unavailable", api.json()["error"])
+        self.assertEqual(self.client.get(reverse("json_data_export", args=[other.pk])).json(), other.data)
 
     def test_encoding_failure_rolls_back_notifications_and_only_the_current_file(self):
         ok = valid_upload_object(identifier="notify", shared_with=[{"access_type": "c", "username": self.viewer.username}])

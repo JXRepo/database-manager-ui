@@ -1,5 +1,5 @@
 # Core
-django==5.2.16
+django==5.2.20
 python-dotenv==1.2.2
 str2bool==1.1
 
@@ -9,7 +9,7 @@ django-admin-datta==1.0.17
 
 # Tools
 django-debug-toolbar==4.4.6
-djangorestframework==3.15.2
+djangorestframework==3.18.3
 requests==2.33.0
 pandas==2.2.3
 h5py==3.16.0

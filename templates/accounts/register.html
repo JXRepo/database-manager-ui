@@ -16,9 +16,7 @@
             <span class="r"></span>
           </div>
           <div class="card mb-0">
-            <form method="post" class="card-body" data-credential-validation="{% url 'validate_account_credentials' %}" data-credential-mode="register">
-              {% csrf_token %}
-              
+            <div class="card-body">
               <div class="text-center">
                 <a href="{% url "index" %}">
                   <div class="d-inline-flex align-items-center justify-content-center gap-2">
@@ -28,43 +26,83 @@
                 </a>
               </div>
               <h4 class="text-center f-w-500 mt-4 mb-3">Sign up</h4>
-                {% for field in form %}
-                <div class="form-group mb-3" data-credential-field="{{ field.name }}">
-                  {{ field }}
-
-                  {% if field.name == "username" and field.help_text %}
-                    <small id="{{ field.auto_id }}_helptext" class="d-block mt-1 text-muted">
-                      {{ field.help_text }}
-                    </small>
-                  {% elif field.name == "password1" and field.help_text %}
-                    <small id="{{ field.auto_id }}_helptext" class="d-block mt-1 text-muted">
-                      {{ field.help_text }}
-                    </small>
-                  {% endif %}
-
-
-                  <div id="{{ field.auto_id }}_errors" data-credential-errors aria-live="polite" aria-atomic="true">
-                    {% for error in field.errors %}
-                      <span class="d-block mt-1 text-danger">{{ error }}</span>
-                    {% endfor %}
-                  </div>
-                </div>
-                {% endfor %}
-              <small class="d-block text-muted mb-2" data-credential-status role="status" hidden></small>
-              <div class="d-flex mt-1 justify-content-between">
-                <div class="form-check">
-                  <input class="form-check-input input-primary" type="checkbox" id="customCheckc1" checked="">
-                  <label class="form-check-label text-muted" for="customCheckc1">I agree to all the Terms & Condition</label>
-                </div>
-              </div>
-              <div class="text-center mt-4">
-                <button type="submit" class="btn btn-primary shadow px-sm-4">Sign up</button>
-              </div>
+              {% for message in messages %}
+                <div class="alert alert-warning" role="alert">{{ message }}</div>
+              {% endfor %}
+              {% if orcid %}
+                <p class="small text-break">Register with ORCID iD <strong>{{ orcid }}</strong>.
+                  If you already have an account, sign in with your password and connect ORCID in Settings.</p>
+              {% endif %}
+              {% if verified %}
+                <p class="text-dark">Email verified for <strong class="text-break">{{ address }}</strong>.</p>
+                <p class="small text-muted">Choose your username and password within 10 minutes.</p>
+                <form method="post" data-credential-validation="{% url 'validate_account_credentials' %}" data-credential-mode="register">
+                  {% csrf_token %}
+                  {{ form.non_field_errors }}
+                  {% for field in form %}
+                    <div{% if field.name != "email" %} class="form-group mb-3"{% endif %} data-credential-field="{{ field.name }}">
+                      {% if field.name == "email" %}
+                        {{ field.as_hidden }}
+                      {% else %}
+                        <label class="form-label mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                      {% endif %}
+                      {% if field.help_text %}
+                        <small id="{{ field.auto_id }}_helptext" class="d-block mt-1 text-muted">{{ field.help_text }}</small>
+                      {% endif %}
+                      <div id="{{ field.auto_id }}_errors" data-credential-errors aria-live="polite" aria-atomic="true">
+                        {% for error in field.errors %}<span class="d-block mt-1 text-danger">{{ error }}</span>{% endfor %}
+                      </div>
+                    </div>
+                  {% endfor %}
+                  <small class="d-block text-muted mb-2" data-credential-status role="status" hidden></small>
+                  <button type="submit" class="btn btn-primary w-100" name="action" value="create">Create account</button>
+                </form>
+              {% elif pending %}
+                <p class="text-break text-dark">We sent a code to <strong>{{ address }}</strong>. Enter the latest code in this browser within 10 minutes.</p>
+                <form method="post">
+                  {% csrf_token %}
+                  <label class="form-label" for="signup-code">Verification code</label>
+                  <input id="signup-code" type="text" name="code" class="form-control mb-3" inputmode="numeric"
+                         autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" required>
+                  <button type="submit" class="btn btn-primary w-100" name="action" value="confirm">Verify email</button>
+                </form>
+                {% if available %}
+                  <form method="post" class="mt-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="email" value="{{ address }}">
+                    <button class="btn btn-link p-0" name="action" value="send" type="submit">Resend code</button>
+                  </form>
+                {% endif %}
+              {% else %}
+                <p class="text-dark">Verify your email before creating an account. You can also use this address to reset your password.</p>
+                {% if not available %}
+                  <div class="alert alert-warning" role="status">Registration is temporarily unavailable because email delivery is not configured.</div>
+                {% endif %}
+                <form method="post">
+                  {% csrf_token %}
+                  <fieldset {% if not available %}disabled{% endif %}>
+                    <label class="form-label" for="{{ form.email.id_for_label }}">Email address</label>
+                    {{ form.email }}
+                    <div class="text-danger">{{ form.email.errors }}</div>
+                    {% if available %}
+                      <button type="submit" class="btn btn-primary w-100 mt-3" name="action" value="send">Send verification code</button>
+                    {% endif %}
+                  </fieldset>
+                </form>
+              {% endif %}
+              {% if pending or verified or orcid %}
+                <form method="post" class="mt-2">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-link p-0" name="action" value="restart">Start again</button>
+                </form>
+              {% endif %}
+              <p class="small mt-3 mb-0"><a href="{% url 'data_privacy' %}">Data and privacy</a></p>
               <div class="d-flex justify-content-between align-items-end mt-4">
-                <h6 class="f-w-500 mb-0">Already have an Account?</h6>
+                <h6 class="f-w-500 mb-0">Already have an account?</h6>
                 <a href="{% url "login" %}" class="link-primary">Login</a>
               </div>
-            </form>
+            </div>
           </div>
         </div>
       </div>
@@ -74,5 +112,5 @@
 {% endblock content %}
 
 {% block extra_js %}
-  <script src="{% static 'assets/js/credential-validation.js' %}" defer></script>
+  {% if verified %}<script src="{% static 'assets/js/credential-validation.js' %}" defer></script>{% endif %}
 {% endblock extra_js %}

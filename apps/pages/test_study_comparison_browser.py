@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import AccountProfile, CollectionRelationship, JSONData, ResearchCollection
-from .test_plot_browser import PlotLiveServerThread
+from .browser_test_server import BrowserServerThread
 
 
 @override_settings(DEBUG=True, ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
@@ -22,7 +22,7 @@ class StudyComparisonBrowserTests(StaticLiveServerTestCase):
     Explore recorded simulation differences through the actual study workbench
     """
 
-    server_thread_class = PlotLiveServerThread
+    server_thread_class = BrowserServerThread
 
     def test_selection_comparison_navigation_exports_and_native_controls(self):
         """

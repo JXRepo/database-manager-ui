@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/4.1/ref/settings/
 """
 
 import os
+import tempfile
 from pathlib import Path
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
@@ -80,6 +81,10 @@ def _get_production_database_settings():
         raise ImproperlyConfigured(
             "Production database engine must be postgresql"
         )
+    root_certificate = os.getenv("DB_SSLROOTCERT", "").strip()
+    options = {"sslmode": "require"}
+    if root_certificate:
+        options = {"sslmode": "verify-full", "sslrootcert": root_certificate}
     return {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -88,7 +93,7 @@ def _get_production_database_settings():
             "PASSWORD": values["DB_PASS"],
             "HOST": values["DB_HOST"],
             "PORT": values["DB_PORT"],
-            "OPTIONS": {"sslmode": "require"},
+            "OPTIONS": options,
             "CONN_MAX_AGE": 60,
             "CONN_HEALTH_CHECKS": True,
         }
@@ -142,6 +147,16 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = 3600
     SECURE_HSTS_INCLUDE_SUBDOMAINS = False
     SECURE_HSTS_PRELOAD = False
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {"safe_request": {"()": "config.request_logging.RequestLogFormatter"}},
+        "handlers": {"safe_console": {"class": "logging.StreamHandler", "formatter": "safe_request"}},
+        "loggers": {
+            name: {"handlers": ["safe_console"], "level": "WARNING", "propagate": False}
+            for name in ("django.request", "django.security", "django.db.backends")
+        },
+    }
 
 # Application definition
 
@@ -172,11 +187,15 @@ INSTALLED_APPS = [
     'rest_framework.authtoken',  # Include DRF Auth      # <-- NEW     
 ]
 
+JAZZMIN_SETTINGS = {"use_google_fonts_cdn": False}
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "apps.pages.middleware.BrowserPrivacyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "apps.pages.middleware.UploadRequestLimitsMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.pages.session_policy.LoginSessionExpiryMiddleware",
@@ -187,6 +206,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "config.urls"
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 
 HOME_TEMPLATES = os.path.join(BASE_DIR, 'templates') 
 
@@ -298,23 +318,71 @@ PASSWORD_RESET_BASE_URL = os.getenv(
 
 PILOT_RATE_LIMITS = {
     "registration": {"limit": 5, "window_seconds": 3600},
+    "signup_send": {"limit": 10, "window_seconds": 3600},
+    "signup_code": {"limit": 5, "window_seconds": 600},
+    "signup_code_ip": {"limit": 30, "window_seconds": 600},
     "credential_validation": {"limit": 120, "window_seconds": 60},
     "password_login": {"limit": 10, "window_seconds": 900},
     "password_reset": {"limit": 5, "window_seconds": 900},
     "password_reset_email": {"limit": 3, "window_seconds": 3600},
+    "verify_email_account": {"limit": 3, "window_seconds": 3600},
+    "verify_email_address": {"limit": 3, "window_seconds": 3600},
+    "verify_email_code": {"limit": 5, "window_seconds": 600},
     "orcid_start": {"limit": 20, "window_seconds": 3600},
     "upload": {"limit": 20, "window_seconds": 3600},
 }
+
+
+def _upload_bytes(name, default_mib):
+    """Read positive whole MiB values without silently disabling a safety limit"""
+    value = os.getenv(name)
+    if value is None:
+        return None if default_mib is None else default_mib * 1024**2
+    try:
+        size = int(value)
+    except ValueError:
+        size = 0
+    if size <= 0 or size > (2**63 - 1) // 1024**2:
+        raise ImproperlyConfigured(f"{name} must be a positive whole number of MiB.")
+    return size * 1024**2
+
+
+def _private_staging_root():
+    """Prevent accidental disclosure and permission changes to shared directories"""
+    temporary = Path(tempfile.gettempdir()).resolve()
+    configured = os.getenv("UPLOAD_STAGING_ROOT", "")
+    directory = Path(configured).resolve() if configured else temporary / "fair-materials-uploads"
+    protected = {BASE_DIR.resolve(), temporary}
+    home = os.path.expanduser("~")
+    if home != "~":
+        protected.add(Path(home).resolve())
+    served = [Path(path).resolve() for path in (STATIC_ROOT, *STATICFILES_DIRS)]
+    if (
+        directory in protected or directory == directory.parent
+        or directory in BASE_DIR.resolve().parents
+        or any(directory.is_relative_to(path) or path.is_relative_to(directory) for path in served)
+    ):
+        raise ImproperlyConfigured("UPLOAD_STAGING_ROOT must be a dedicated private directory outside static files.")
+    return directory
+
+
+# Allow a full bulk selection plus CSRF, filters and submit fields.
+MAX_BULK_OBJECTS = 1000
+DATA_UPLOAD_MAX_NUMBER_FIELDS = MAX_BULK_OBJECTS + 100
 PILOT_MAX_UPLOAD_FILES = 5
-PILOT_MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024
-PILOT_MAX_UPLOAD_REQUEST_BYTES = 250 * 1024 * 1024
+_render_pilot = not DEBUG and bool(RENDER_EXTERNAL_HOSTNAME)
+PILOT_MAX_UPLOAD_FILE_BYTES = _upload_bytes("UPLOAD_MAX_FILE_MIB", 24 if _render_pilot else 100)
+PILOT_MAX_UPLOAD_REQUEST_BYTES = _upload_bytes("UPLOAD_MAX_REQUEST_MIB", 120 if _render_pilot else 250)
 PILOT_MAX_UPLOAD_OBJECTS = 1000
 PILOT_MAX_JSON_DEPTH = 100
-PILOT_MAX_USER_JSON_BYTES = 5 * 1024 * 1024 * 1024
+PILOT_MAX_USER_JSON_BYTES = _upload_bytes("UPLOAD_USER_QUOTA_MIB", 5120)
+UPLOAD_SITE_QUOTA_BYTES = _upload_bytes("UPLOAD_SITE_QUOTA_MIB", None)
 
 UPLOAD_INSTANCE_ID = os.getenv("UPLOAD_INSTANCE_ID", "")
-UPLOAD_STAGING_ROOT = Path(os.getenv("UPLOAD_STAGING_ROOT", "/tmp/fair-materials-uploads"))
-UPLOAD_STAGING_MAX_BYTES = 512 * 1024 * 1024
+UPLOAD_STAGING_ROOT = _private_staging_root()
+UPLOAD_STAGING_MAX_BYTES = _upload_bytes("UPLOAD_STAGING_BUDGET_MIB", 512)
+if not PILOT_MAX_UPLOAD_FILE_BYTES <= PILOT_MAX_UPLOAD_REQUEST_BYTES <= UPLOAD_STAGING_MAX_BYTES:
+    raise ImproperlyConfigured("The file limit must fit the request limit and the request must fit the staging budget.")
 UPLOAD_STAGING_DISK_RESERVE_BYTES = 64 * 1024 * 1024
 UPLOAD_WORKER_LEASE_SECONDS = 90
 UPLOAD_JOB_MAX_SECONDS = 30 * 60

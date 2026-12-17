@@ -145,7 +145,8 @@ TOPICS = (
         "patterns": ("share", "sharing", "share private", "sharing private", "shared with", "username", "共享", "分享", "用户名"),
         "answer": 'In shared_with, use {"access_type": "c", "username": "viewer"} with an existing platform '
                   'username other than your own. With "c" and no username, the object stays private to its '
-                  'owner. For public data use {"access_type": "all"} without username. After upload, owners '
+                  'owner. For public data use {"access_type": "all"} without username. Using both "c" and '
+                  '"all" in one object rejects its file. After upload, owners '
                   "can manage sharing on the object's detail page. These snippets describe sharing metadata "
                   "only; a complete upload still needs its required fields.",
         "route": "share", "link": "Open Sharing",
@@ -709,11 +710,11 @@ TOPICS += (
     {
         "id": "sharing.visibility", "question": "Can I change public or private access after upload?",
         "patterns": ("change visibility", "public to private", "公开改私有", "私有改公开"),
-        "answer": "There is no public/private switch for an existing object in the current interface. "
-                  "Choose all for public or c for private in shared_with before uploading. After upload, "
-                  "an owner can add or remove recipients of a private object. Uploading a private copy "
-                  "does not hide an existing public record. If replacing a record, keep a downloaded "
-                  "backup and review the original separately in My Data; the assistant cannot change its visibility.",
+        "answer": "To withdraw public access, open your own object from My Data. Under Sharing, choose "
+                  "Make private and confirm. Only you retain access. Copies already downloaded cannot be "
+                  "recalled. You can then share privately with individual users. The original shared_with "
+                  "metadata remains in JSON exports, so review it before uploading a copy. Existing private "
+                  "objects cannot be published from this page.",
         "route": "json_data_list", "link": "Open My Data",
         "related": ("sharing.share", "manage.edit", "manage.download"),
         "examples": ("Make the record I published private again", "Can I toggle my existing record's visibility?", "上传后还能把公开的数据改成私有吗？"),
@@ -970,14 +971,13 @@ TOPICS += (
     {
         "id": "account.registration", "question": "What do I need to register an account?",
         "patterns": ("register", "registration", "sign up", "email verification", "verification code", "注册", "邮箱验证", "邮件验证码", "验证码"),
-        "answer": "Register with a unique username and password. Usernames allow letters, numbers and "
-                  "@ . + - _, with no spaces, up to 150 characters; names differing only in case are "
-                  "not separate registrations. Passwords need at least eight characters and cannot be "
-                  "all numeric, common or too similar to account details. There is no compulsory mixture "
-                  "of uppercase letters, lowercase letters and symbols. Email is optional and email "
-                  "verification is not required. Save an address you can access to use email password "
-                  "recovery when delivery is available. Repeated "
-                  "failed submissions can temporarily limit further attempts.",
+        "answer": "Verify your email before creating an account, including when registering with ORCID. "
+                  "Enter the latest eight digit code in the same browser within 10 minutes. Check your spam "
+                  "folder or request a new code. Then choose a unique username and password. Usernames allow "
+                  "letters, numbers and @ . + - _ with no spaces, up to 150 characters. Names differing only "
+                  "in case are reserved. Passwords need at least eight characters and cannot be all numeric, "
+                  "common or too similar to account details. No mixture of character types is required. "
+                  "Repeated attempts can temporarily limit registration.",
         "route": "account_settings", "link": "Open Account Settings",
         "related": ("account.recovery", "account.orcid_connect", "account.profile"),
         "examples": ("Must I supply an email address to make an account?", "Why is my username or password rejected?", "Do I need an activation email or verification code?", "Are symbols and uppercase characters required in passwords?", "Why can't my username contain spaces?", "注册一定要邮箱和验证码吗？", "邮箱验证码一直不来，怎么验证账号？", "新账号用户名有什么限制，能带空格吗？", "密码必须同时包含大小写和特殊字符吗？"),
@@ -999,7 +999,8 @@ TOPICS += (
         "id": "account.recovery", "question": "How do I recover a forgotten password?",
         "patterns": ("forgot password", "forgotten password", "password recovery", "忘记密码", "找回密码"),
         "answer": "For email password recovery, select Forgot Password? on the login page and enter "
-                  "the email saved in your account. If it matches an eligible account, the email contains "
+                  "the email you verified for your account. For an older account or after an email change, "
+                  "verify the address in Account Settings while you can still sign in. For an eligible account, the email contains "
                   "a link valid for 1 hour that can be used once to set a new password. Check your spam "
                   "folder; repeated requests are limited. The page tells you if email delivery is "
                   "temporarily unavailable. Without an accessible saved email, try ORCID only if it was "
@@ -1014,8 +1015,10 @@ TOPICS += (
         "id": "account.orcid_connect", "question": "How do I connect ORCID to my existing account?",
         "patterns": ("connect orcid", "link orcid", "绑定ORCID"),
         "answer": "Sign in to your existing platform account first, then choose Connect ORCID in "
-                  "Account Settings and complete ORCID authorization. Signing in directly with an "
-                  "unlinked ORCID iD creates a separate account; matching names or emails do not merge "
+                  "Account Settings. Confirm your current password if prompted and complete ORCID "
+                  "authorization. Signing in directly with an "
+                  "unlinked ORCID iD starts registration for a separate account and requires email "
+                  "verification. Matching names or emails do not merge "
                   "accounts. Your existing uploads remain with the original account; sign back into "
                   "that account to access them. An ORCID iD can belong to only one platform account. If it is already "
                   "connected elsewhere, check that account rather than creating another one.",
@@ -1050,7 +1053,8 @@ TOPICS += (
     {
         "id": "account.orcid_disconnect", "question": "What happens if I disconnect ORCID?",
         "patterns": ("disconnect orcid", "unlink orcid", "解绑ORCID"),
-        "answer": "Use Disconnect in Account Settings to remove the ORCID link. Your platform username, "
+        "answer": "Use Disconnect in Account Settings. Confirm your current password if prompted. "
+                  "Your platform username, "
                   "password, account and uploaded data remain. You can use the platform credentials "
                   "afterward. Disconnecting does not delete your ORCID identity. Linking that identity "
                   "again should begin from the intended signed-in platform account to avoid creating "
@@ -1062,12 +1066,13 @@ TOPICS += (
     {
         "id": "account.session", "question": "How do Remember me and sign-out work?",
         "patterns": ("remember me", "session expired", "sign out", "保持登录", "登录过期"),
-        "answer": "Without Remember me, a normal login lasts 30 days from sign-in even across browser "
-                  "restarts; activity does not extend it. Remember me uses a 365-day session renewed by "
-                  "normal visits at most once a day; background refresh or leaving a tab open does not "
-                  "renew it. Clearing cookies or security changes can still require "
-                  "another sign-in. Log out ends the session immediately; use it on shared computers. "
-                  "If the assistant says your session ended, sign in again before asking about private data.",
+        "answer": "A normal login lasts 30 days, even across browser restarts. Remember me lasts "
+                  "365 days and renews on normal visits at most once a day. Background refresh or "
+                  "leaving a tab open does not renew it. Staff access lasts up to 8 hours, ending "
+                  "when the browser closes. Tabs in the same browser profile share a session. "
+                  "Log out ends that session. In Account Settings, choose Sign out other devices "
+                  "to keep this browser signed in and end other sessions. Already downloaded files "
+                  "remain on those devices.",
         "route": "account_settings", "link": "Open Account Settings",
         "related": ("account.recovery", "account.password", "sharing.access"),
         "examples": ("Why must I log in again after clearing my browser?", "How long will the website remember my login?", "勾选记住我能保持登录多久？"),
@@ -1076,7 +1081,8 @@ TOPICS += (
         "id": "account.profile", "question": "Where can I update my account details?",
         "patterns": ("account settings", "edit profile", "change username", "个人资料", "账户设置", "修改用户名"),
         "answer": "Open Account Settings to edit your login username, email, name, institution and other "
-                  "optional research information, then Save changes. Your profile name is separate from "
+                  "optional research information, then Save changes. Enter your current password to "
+                  "change your username or email. Your profile name is separate from "
                   "the login username. Changing them keeps the same account and ownership of its uploads. "
                   "Profile edits do not rewrite Creator or other metadata in previously uploaded "
                   "JSON. ORCID connection controls are also on this page. Use Change Password for a password change.",
@@ -1089,8 +1095,8 @@ TOPICS += (
         "patterns": ("notifications", "notification", "mark all read", "mark all as read", "通知", "消息提醒", "全部已读", "标记已读"),
         "answer": "Notifications report private objects explicitly shared with your account. They are "
                   "not alerts for all public uploads. Use Search or Live Data Objects for public uploads. "
-                  "Open a notification to view its object; access is "
-                  "checked again, so a revoked share can leave an old notification that no longer opens. "
+                  "Open a notification to view its object. Access is checked again. The notification "
+                  "disappears when the owner withdraws sharing. "
                   "Deleting an object also removes its notifications. Mark all as "
                   "read clears the unread state, not your data or sharing permissions. The assistant "
                   "does not send messages or provide live support.",

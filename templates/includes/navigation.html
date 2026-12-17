@@ -160,11 +160,14 @@
                   </a>
                   <div class="d-grid my-2">
                     {% if request.user.is_authenticated %}
-                    <a href="{% url "logout" %}" class="btn btn-primary">
-                      <svg class="pc-icon me-2">
-                        <use xlink:href="#custom-logout-1-outline"></use></svg
-                      >Logout
-                    </a>
+                    <form method="post" action="{% url 'home_logout' %}">
+                      {% csrf_token %}
+                      <button type="submit" class="btn btn-primary w-100">
+                        <svg class="pc-icon me-2">
+                          <use xlink:href="#custom-logout-1-outline"></use>
+                        </svg>Logout
+                      </button>
+                    </form>
                     {% else %}
                     <a href="{% url "login" %}" class="btn btn-primary">
                       <svg class="pc-icon me-2">

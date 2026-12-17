@@ -6,10 +6,6 @@ const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 
 (async () => {
-  // Use the page's existing Chart.js library; a cached bundle allows offline checks.
-  const library = process.env.CHARTJS_TEST_BUNDLE
-    ? readFileSync(process.env.CHARTJS_TEST_BUNDLE, 'utf8')
-    : await (await fetch('https://cdn.jsdelivr.net/npm/chart.js', {signal: AbortSignal.timeout(30000)})).text();
   const profile = mkdtempSync(join(tmpdir(), 'mechanical-plot-browser-'));
   const browser = spawn(process.env.CHROMIUM_BIN || '/usr/bin/chromium', [
     '--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
@@ -500,7 +496,6 @@ const {join} = require('node:path');
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls: ['https://*']});
-    await command('Page.addScriptToEvaluateOnNewDocument', {source: library});
     await command('Page.addScriptToEvaluateOnNewDocument', {source: `
       window.plotTexts = [];
       window.plotExportTexts = [];

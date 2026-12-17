@@ -26,6 +26,7 @@ class AccountProfileFieldsTests(TestCase):
         self.data = {
             "username": "profile-owner",
             "email": "researcher@example.com",
+            "current_password": "password",
             "display_name": "Ada Researcher",
             "institution": "Materials Institute",
             "department": "Computational Materials",
@@ -63,7 +64,7 @@ class AccountProfileFieldsTests(TestCase):
         """
         self.client.post(reverse("account_settings"), self.data)
         response = self.client.post(
-            reverse("account_settings"), {"username": "profile-owner"},
+            reverse("account_settings"), {"username": "profile-owner", "current_password": "password"},
         )
 
         self.assertRedirects(response, reverse("account_settings"))

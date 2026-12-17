@@ -979,7 +979,7 @@ class UploadResourceViewTests(TestCase):
         self.assertContains(response, "invalid Unicode")
         self.assertContains(response, 'data-upload-file-status="failed"', count=1)
 
-    @patch("apps.pages.views._identifier_exists", return_value=False)
+    @patch("apps.pages.views.existing_identifiers", return_value=set())
     def test_transactional_identifier_recheck_rolls_back_the_file(
         self,
         _exists_mock,

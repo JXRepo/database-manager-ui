@@ -1,45 +1,9 @@
 const assert = require('node:assert/strict');
-const {spawn} = require('node:child_process');
-const {once} = require('node:events');
-const {mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} = require('node:fs');
-const {tmpdir} = require('node:os');
+const {mkdirSync, readFileSync, readdirSync, writeFileSync} = require('node:fs');
 const {join} = require('node:path');
+const runChromium = require('./chromium.cjs');
 
-(async () => {
-  const profile = mkdtempSync(join(tmpdir(), 'recovery-browser-'));
-  const browser = spawn(process.env.CHROMIUM_BIN || '/usr/bin/chromium', [
-    '--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-    '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
-  ], {stdio: ['ignore', 'ignore', 'pipe']});
-  let socket;
-  try {
-    const address = await new Promise((resolve, reject) => {
-      let logs = '';
-      browser.on('error', reject);
-      browser.on('exit', code => reject(new Error(`Chromium exited: ${code}`)));
-      browser.stderr.on('data', chunk => {
-        logs += chunk;
-        const match = logs.match(/DevTools listening on (ws:\/\/\S+)/);
-        if (match) resolve(match[1]);
-      });
-    });
-    socket = new WebSocket(address);
-    await once(socket, 'open');
-    let nextId = 0;
-    const pending = new Map();
-    socket.addEventListener('message', event => {
-      const message = JSON.parse(event.data);
-      const request = pending.get(message.id);
-      if (!request) return;
-      pending.delete(message.id);
-      if (message.error) request.reject(new Error(message.error.message));
-      else request.resolve(message.result);
-    });
-    const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-      const id = ++nextId;
-      pending.set(id, {resolve, reject});
-      socket.send(JSON.stringify({id, method, params, sessionId}));
-    });
+runChromium(async send => {
     const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
     const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
     const command = (method, params = {}) => send(method, params, sessionId);
@@ -91,6 +55,35 @@ const {join} = require('node:path');
       await command('Network.clearBrowserCookies');
       await command('Emulation.setDeviceMetricsOverride', {width: item.width, height: 900, deviceScaleFactor: 1, mobile: false});
       await command('Emulation.setScriptExecutionDisabled', {value: !item.javascript});
+      const beforeSignup = new Set(readdirSync(process.env.RESET_MAIL_DIR));
+      await command('Page.navigate', {url: base + '/register/'});
+      await until("!!document.querySelector('button[value=send]') && document.readyState === 'complete'");
+      assert.equal(await evaluate("!!document.querySelector('#id_password1')"), false);
+      await checkLayout('registration-' + item.width);
+      await fill('#id_email', item.email);
+      await click('button[value=send]');
+      await until("!!document.querySelector('#signup-code') && document.readyState === 'complete'");
+      await checkLayout('code-' + item.width);
+      const signupFiles = readdirSync(process.env.RESET_MAIL_DIR).filter(name => !beforeSignup.has(name));
+      assert.equal(signupFiles.length, 1);
+      const code = readFileSync(join(process.env.RESET_MAIL_DIR, signupFiles[0]), 'utf8').match(/code is (\d{8})/)[1];
+      assert.equal(await evaluate('document.body.innerText.includes(' + JSON.stringify(code) + ')'), false);
+      await fill('#signup-code', code === '00000000' ? '11111111' : '00000000');
+      await click('button[value=confirm]');
+      await until("document.body.innerText.includes('Incorrect or expired') && document.readyState === 'complete'");
+      await fill('#signup-code', code);
+      await click('button[value=confirm]');
+      await until("!!document.querySelector('#id_password1') && document.readyState === 'complete'");
+      assert.equal(await evaluate("document.querySelector('#id_email').type"), 'hidden');
+      assert.equal(await evaluate("document.querySelector('strong.text-break').textContent"), item.email);
+      assert.equal(await evaluate("document.querySelector('#id_email').value"), item.email);
+      await checkLayout('credentials-' + item.width);
+      await fill('#id_username', item.username);
+      await fill('#id_password1', 'OriginalQuartz!47River');
+      await fill('#id_password2', 'OriginalQuartz!47River');
+      await click('button[value=create]');
+      await until("location.pathname === '/search/' && document.readyState === 'complete'");
+      await command('Network.clearBrowserCookies');
       await command('Page.navigate', {url: base + '/login/'});
       await until("location.pathname === '/login/' && document.readyState === 'complete'");
       await click('a[href="/accounts/password-reset/"]');
@@ -135,12 +128,6 @@ const {join} = require('node:path');
       await fill('#id_password', 'Copper!Meadow58Orchard');
       await click('button[type="submit"]');
       await until("location.pathname === '/search/' && document.readyState === 'complete'");
-      console.log(`${item.width}px, JavaScript ${item.javascript ? 'enabled' : 'disabled'}: recovery email, validation, password update, token reuse and login passed`);
+      console.log(`${item.width}px, JavaScript ${item.javascript ? 'enabled' : 'disabled'}: signup, code verification, recovery email, validation, password update, token reuse and login passed`);
     }
-  } finally {
-    socket?.close();
-    browser.kill();
-    await once(browser, 'exit').catch(() => {});
-    rmSync(profile, {recursive: true, force: true});
-  }
-})().catch(error => {console.error(error); process.exitCode = 1;});
+}).catch(error => {console.error(error); process.exitCode = 1;});

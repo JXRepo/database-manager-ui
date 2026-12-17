@@ -66,7 +66,7 @@ def accessible_objects(user):
     )
 
 
-def _parse_ids(values):
+def parse_object_ids(values, *, limit=MAX_SELECTION_OBJECTS):
     """
     Validate one bounded selection without silently discarding malformed entries
 
@@ -74,6 +74,8 @@ def _parse_ids(values):
     ----------
     values : list of str
         Submitted record IDs.
+    limit : int
+        Maximum number of submitted entries for this action.
 
     Returns
     -------
@@ -87,8 +89,8 @@ def _parse_ids(values):
     """
     if not values:
         raise ValueError("Select at least one data object.")
-    if len(values) > MAX_SELECTION_OBJECTS:
-        raise ValueError(f"Select up to {MAX_SELECTION_OBJECTS} data objects at a time.")
+    if len(values) > limit:
+        raise ValueError(f"Select up to {limit} data objects at a time.")
     ids = []
     seen = set()
     for value in values:
@@ -508,7 +510,7 @@ def selection_create(request):
         if "graph_context" in request.GET:
             raise ValueError(CONTEXT_ERROR)
         navigation = read_navigation(request, data=request.POST)
-        ids = _parse_ids(request.POST.getlist("selected_objects"))
+        ids = parse_object_ids(request.POST.getlist("selected_objects"))
         start = request.POST.get("start")
         if start is not None and (len(request.POST.getlist("start")) != 1 or navigation is not None
                                   or start not in {"compare", "curves", "save"} or not 2 <= len(ids) <= 4):
@@ -675,7 +677,7 @@ def collection_add(request, token):
         targets = request.POST.getlist("collection_id")
         if len(targets) != 1:
             raise ValueError("Choose one research collection.")
-        target = _parse_ids(targets)[0]
+        target = parse_object_ids(targets)[0]
         with transaction.atomic():
             collection = _owned_collection(request, target, lock=True)
             _validate_access(request.user, ids, lock=True)
@@ -713,7 +715,7 @@ def collection_remove(request, pk):
     """
     collection = _owned_collection(request, pk)
     try:
-        ids = _parse_ids(request.POST.getlist("selected_objects"))
+        ids = parse_object_ids(request.POST.getlist("selected_objects"))
         with transaction.atomic():
             collection = _owned_collection(request, pk, lock=True)
             _validate_access(request.user, ids, lock=True)
@@ -788,7 +790,13 @@ def collection_delete(request, pk):
     return redirect("collection_index")
 
 
-def _json_rows(objects):
+def _selected_rows(objects, ids):
+    """Recheck access on each read and release its data before starting the next one"""
+    for pk in ids:
+        yield from objects.filter(pk=pk).only("data").iterator(chunk_size=1)
+
+
+def _json_rows(objects, ordered_ids):
     """
     Stream original records as one JSON array without retaining the whole set
 
@@ -796,6 +804,8 @@ def _json_rows(objects):
     ----------
     objects : QuerySet
         Records whose current access has already been checked.
+    ordered_ids : list of int or None
+        Optional selection in the order submitted by the user.
 
     Yields
     ------
@@ -804,19 +814,23 @@ def _json_rows(objects):
     """
     yield "["
     first = True
-    iterator = objects.only("data").order_by("pk").iterator(chunk_size=1)
+    if ordered_ids is None:
+        iterator = objects.only("data").order_by("pk").iterator(chunk_size=1)
+    else:
+        iterator = _selected_rows(objects, ordered_ids)
     try:
         for obj in iterator:
             if not first:
                 yield ","
-            yield json.dumps(obj.data, ensure_ascii=False)
+            yield json.dumps(obj.data, ensure_ascii=False, separators=(",", ":"))
+            del obj
             first = False
     finally:
         iterator.close()
     yield "]"
 
 
-def _export_response(objects, filename):
+def json_export_response(objects, filename, *, ordered_ids=None):
     """
     Download original JSON records with a fixed, server generated filename
 
@@ -826,13 +840,15 @@ def _export_response(objects, filename):
         Accessible records to export.
     filename : str
         Safe filename chosen by the view.
+    ordered_ids : list of int or None
+        Optional ordered IDs for a bulk request.
 
     Returns
     -------
     StreamingHttpResponse
         Downloadable JSON array.
     """
-    response = StreamingHttpResponse(_json_rows(objects), content_type="application/json")
+    response = StreamingHttpResponse(_json_rows(objects, ordered_ids), content_type="application/json")
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
     response["Cache-Control"] = "private, no-store"
     return response
@@ -858,7 +874,7 @@ def collection_export(request, pk):
     """
     collection = _owned_collection(request, pk)
     objects = accessible_objects(request.user).filter(research_collections=collection)
-    return _export_response(objects, f"research-collection-{collection.pk}.json")
+    return json_export_response(objects, f"research-collection-{collection.pk}.json")
 
 
 @login_required
@@ -884,4 +900,4 @@ def selection_export(request, token):
         objects = _validate_access(request.user, ids)
     except ValueError as exc:
         return _workspace_response(request, token=token, error=str(exc), status=400)
-    return _export_response(objects, "selected-research-data.json")
+    return json_export_response(objects, "selected-research-data.json")

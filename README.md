@@ -18,7 +18,9 @@ integration, and production AI features remain future enhancements.
 
 [Open the pilot website](https://fair-materials-data-hub.onrender.com/).
 
-1. Create an account, or use the ORCID sign in option.
+1. Sign in with an existing account or connected ORCID iD. New accounts
+   require a verification code sent to your email. Registration pauses if
+   the operator has not configured email delivery.
 2. Upload a small JSON file that follows the metadata requirements below.
 3. Search accessible records, manage your uploads in My Data, and try sharing
    and JSON export.
@@ -46,15 +48,22 @@ on the hosted website; deploying the code does not copy them to the cloud.
 - Passwords must contain at least 8 characters. Special characters are allowed,
   but no particular combination of character types is required. Passwords cannot
   consist only of numbers, be commonly used, or be too similar to account details.
-- Email is optional. Forgot Password? sends a reset link to the email saved in
-  an eligible account when email delivery is configured. Links expire after one
-  hour and cannot be reused after a successful reset. The new password must pass
-  the normal validation checks; the user signs in again afterward and existing
-  sessions lose access. Email verification is not required for registration.
-  Recovery requests are limited to five per IP per 15 minutes and three per
-  destination address per hour. Unknown addresses receive the same acknowledgement.
-  Without access to a saved email, use an already connected ORCID account or
-  contact the platform administrator. Accounts are never merged by email.
+- Verify your email before registering, including when you start with an
+  unlinked ORCID iD. Request an eight digit code and enter it in the same
+  browser within ten minutes. Only the latest code in that browser works.
+  Complete the username and password step within ten minutes of verification.
+  An ordinary account is created only after both steps. A new ORCID account
+  is created upon verification and must then complete its local credentials.
+- Existing accounts keep their sign in and data. For an older account or
+  after changing your email address, verify it in **Account Settings** before
+  using **Forgot Password?**. Changing your username or email requires
+  your current password. Email addresses never merge accounts.
+- A reset link expires after one hour. Using it to change the password
+  ends other sessions on their next request. You must sign in again.
+  Recovery requests are limited to five per IP per 15 minutes and three
+  per destination address per hour. Unknown addresses receive the same
+  acknowledgement. If you have lost access to your inbox, try an already
+  connected ORCID identity or contact the platform administrator.
 - Remember me is off by default. Without it, a password or ORCID login lasts
   30 days from sign in, even across browser restarts. Activity does not extend
   this limit. Selecting Remember me starts a persistent session lasting 365 days.
@@ -64,21 +73,26 @@ on the hosted website; deploying the code does not copy them to the cloud.
   expire after a long absence, and clearing cookies or security changes may
   require signing in again. Sign out ends the session immediately; always
   sign out on shared or public computers.
-  Registration uses the fixed default of 30 days. Sessions without login policy
-  metadata receive that default on their next authenticated request.
-  Admin login remains separate: it lasts at most 8 hours and normally ends
-  when the browser session closes.
-- To connect ORCID to an existing platform account, sign in to that account first
-  and select Connect ORCID in Account Settings. Signing in directly with an
-  unlinked ORCID identity creates a separate account; matching names or email
-  addresses do not merge accounts.
+  Local registration starts a fixed 30 day session. Staff sessions end
+  after at most eight hours and normally end when the browser closes.
+- Separate browsers can stay signed in concurrently. Tabs in the same browser
+  profile typically share cookies. Use **Account Settings** and **Sign out
+  other devices** to revoke other sessions. The server checks each subsequent
+  request. With JavaScript enabled, open pages check for account changes on
+  focus, across tabs and every two minutes while visible. Revocation cannot
+  recall downloaded files or data already displayed.
+- To connect ORCID to an existing account, sign in locally and select
+  **Connect ORCID** in Account Settings. Signing in directly with an
+  unlinked iD starts registration for a separate account. Linking and
+  disconnecting can require your current password after five minutes.
 - Signing in or connecting with ORCID fills empty name, email, institution,
   department, position, website and research keyword fields from public profile
   information. Name is separate from the login username. Account Settings lets
-  users edit all these optional details; existing values are preserved, and an
-  email or name match never selects or merges accounts. Email must be public and
-  verified by ORCID; the primary address is preferred when available. Name uses
-  the published name when available, otherwise the given and family names.
+  users edit these details. Existing values are preserved. For an existing
+  account with an empty address, ORCID can supply a public verified email,
+  preferring the primary one. Confirm it on this platform for password
+  recovery. New registrations always use the independently confirmed address.
+  Name uses the published name when available, otherwise the given and family names.
   Website uses the first valid public HTTP or HTTPS link in the researcher's
   preferred order; public keywords are deduplicated in that order.
 - Institution comes from one distinct current public employment organization.
@@ -89,9 +103,8 @@ on the hosted website; deploying the code does not copy them to the cloud.
   requests read the person and employment sections, with timeouts and size
   limits; their failure does not prevent sign in. Tokens are used during the
   callback only and are not stored.
-- One verified ORCID iD can belong to only one platform account. Account Settings
-  shows Connected and a Disconnect button. Disconnect removes the link directly
-  and retains your username, password, account, and uploaded data.
+- One verified ORCID iD can belong to only one platform account. Disconnect
+  removes the link while retaining your username, password and uploaded data.
 - After signing in with ORCID, accounts without a local password must choose a
   username and enter a password twice before using the platform. This also
   applies to existing accounts that previously used only ORCID. The setup dialog
@@ -105,13 +118,14 @@ on the hosted website; deploying the code does not copy them to the cloud.
 
 ### Upload and Storage Limits
 
-The application currently enforces these limits:
+The application uses these defaults. The Upload page shows the active limits
+and your current personal usage. See [operator controls](docs/deployment/public-pilot.md#upload-capacity).
 
 | Item | Limit |
 | --- | --- |
 | JSON files per upload submission | 5 |
-| Size of each file | 100 MiB |
-| Combined file size per submission | 250 MiB |
+| Size of each file | 24 MiB on the Render pilot, 100 MiB elsewhere |
+| Combined file size per submission | 120 MiB on the Render pilot, 250 MiB elsewhere |
 | Data objects per submission | 1,000 |
 | JSON container depth | 100 |
 | Uncompressed JSON per user | 5 GiB |
@@ -123,8 +137,24 @@ compression. It applies to currently stored data, independently of the size and
 formatting of the uploaded files. Deleting your records frees your personal quota. Failed
 upload submissions also count toward the upload rate limit.
 
-The upload page shows these allowances directly from the active settings. On the
-hosted service with JavaScript enabled, one multipart submission reports actual transferred bytes,
+For large batches, prepare smaller files locally with the project interpreter.
+A typical starting point is 24 MiB. Keep confidential files in a private folder
+outside the repository and public web directories.
+
+```bash
+python manage.py split_upload /private/source.json --output-dir /private/parts --max-mib 24
+```
+
+The destination must be new. Each complete object stays together. The command
+preserves the original JSON tokens inside the objects and does not upload
+anything. The server still validates the schema, users, identifiers and limits.
+Check sharing in every part. Submit up to five files together within the
+combined file and object limits. Each part is
+an independent save unit. An individual object too large for a part requires
+a higher limit on a host with sufficient capacity.
+
+On the hosted service with JavaScript enabled, one multipart submission reports
+actual transferred bytes,
 then a background task reports parsing, completed object checks and atomic file
 results. A completed transfer does not mean the data has been saved. Each file is
 labelled saved only after its data and task result have committed together.
@@ -270,6 +300,12 @@ identifiers are assigned automatically and are not reported as errors.
 
 ## Search
 
+Search and My Data show 100 objects per page. **Show up to 1000 per page**
+allows a larger selection. Filters and repeated conditions stay in the page
+links. Totals include all matches. Select, export or delete only the rows on
+the displayed page. Search places public results first, newest within each
+group. Changing pages starts a new selection.
+
 The main search box and common Advanced Search fields require every whole word
 you enter to appear in the matching record or selected field. Word order and
 letter case do not matter. For example, `isotropic` does not match `anisotropic`.
@@ -379,11 +415,16 @@ page is visible. Individual feed rows omit the repeated Public badge.
 It is not filtered by the search form. Longer feeds
 scroll within the panel rather than stretching each card.
 The feed and notification labels use the identifier and title lookup without
-decompressing HDF5 images. Search applies access filters in the database, reads
-one object at a time and retains display summaries for matches. Keyword matching
-and result summaries reuse the same recognized metadata. Broad searches still
-decode each accessible object in the application. The earlier
-[search measurements](docs/qa/2026-11-01-search-performance.md) predate HDF5 storage.
+decompressing HDF5 images. Search applies access controls in the database.
+Search and My Data show 100 objects per page by default. When more match,
+select **Show up to 1000 per page** to work with a larger group. Selections
+apply to the displayed page. Filters and total counts cover all matching data.
+
+Common filters and short keyword searches use stored summaries. Advanced
+conditions and missing summaries can still require reading each accessible
+object. See the [current measurements](docs/qa/2026-12-17-release-readiness.md#measurements)
+and the [earlier search measurements](docs/qa/2026-11-01-search-performance.md)
+from before HDF5 storage.
 
 ## Charts
 
@@ -1420,7 +1461,15 @@ list, and existing download and delete actions remain available.
 - Public data (`access_type: "all"`) can be found through Search by other signed-in users.
 - Private data (`access_type: "c"`) is only visible to the owner unless shared.
 - Shared private data is visible to explicitly listed users.
-- Permissions are enforced in Django views, not only hidden in templates.
+- In an object's **Sharing** panel, the owner can choose **Make private**
+  and confirm to withdraw public access and clear old recipients. This
+  preserves the object and its ID. The owner can then grant private access.
+  Publishing an existing private record is unavailable.
+- The server checks access on each request. Revocation cannot erase copies
+  people already downloaded. Account email addresses are omitted from
+  recipient lists. The platform preserves any names, email addresses, file
+  paths and sharing declarations included in the uploaded JSON itself.
+  Review [Data and privacy](templates/pages/data_privacy.html) before sharing.
 
 Here, public access refers to platform users, not anonymous browsing. Access
 settings do not grant a copyright license to reuse a dataset; check its rights
@@ -1588,8 +1637,11 @@ on the user's computer and previously stored records are not modified.
 
 ### Sharing metadata
 
-The following examples show only the `shared_with` metadata. They are not complete
-upload files; the other required fields must also be present.
+The examples below show only the `shared_with` metadata. All other required
+fields must be present. Choose one access mode per object. Mixing `c` with
+`all`, supplying conflicting declarations or repeating JSON keys rejects the
+whole file. When reusing an exported object, review its original `shared_with`
+first. Changes made to current platform permissions do not rewrite that field.
 
 For access by the owner only:
 
@@ -1702,16 +1754,21 @@ ORCID is optional for local development. It requires a client ID, client secret,
 and a registered redirect URI for the instance you are running. Do not reuse the
 hosted callback URL for a local server.
 
-Password recovery uses Django's console email backend with `DEBUG=True`; the
-local terminal contains the test reset link and no email is sent. Do not publish
-those links. Tests use the isolated in-memory email backend. Production delivery
-needs the sender and email service settings described in the
+With `DEBUG=True`, Django's default console backend prints local registration
+codes and recovery links to your private terminal. Do not publish these values.
+Tests use isolated memory or file inboxes. Production needs the sender and
+email service settings in the
 [operator runbook](docs/deployment/public-pilot.md#password-recovery-email).
-Without usable production configuration, the recovery page explicitly reports
-that email is unavailable and refuses submissions instead of writing reset
-tokens to production logs.
+Without usable production configuration, new registrations and recovery mail
+are unavailable. Existing accounts can continue to sign in.
 
 ## Object storage
+
+Use [the restore checks](docs/deployment/public-pilot.md#readiness-and-restore-checks)
+to compare stored objects and permissions across a database backup. In an
+operator shell, `python manage.py check_object_storage --limit 25` reads a small
+sample without modifying the database. Review public visibility separately with
+`python manage.py check_public_sharing`.
 
 Uploads and downloads use JSON. The service builds an independent HDF5 image
 for every new object in [object_hdf5.py](apps/pages/object_hdf5.py). Each image
@@ -1734,6 +1791,12 @@ title values. SQL key lookups are limited to those fields. Preserve the existing
 metadata compatibility view for all other fields. Use the model or its queryset
 with complete dictionaries for writes. Direct SQL writes can invalidate the
 image, source digest, read limits and derived summaries.
+
+A bounded listing section in the collection summary keeps common metadata
+filters and short keyword searches from loading full scientific arrays.
+Long text, complex fields and stale summaries fall back to the original data.
+This projection contains no access decisions. Every request checks current
+ownership, visibility and sharing separately.
 
 Migration `0023_object_hdf5` keeps existing JSON readable. To convert old rows
 after upgrading the web service and upload workers, follow the
@@ -1783,10 +1846,14 @@ Run the test suite against Django's separate test database:
 .venv/bin/python manage.py test
 ```
 
-The detail plot browser test requires Chromium and Node with global `WebSocket`.
-It uses the page's existing Chart.js CDN library. For offline checks, set
-`CHARTJS_TEST_BUNDLE` to a locally downloaded copy of that library. Optional
-`PLOT_SCREENSHOT_DIR` saves desktop screenshots and a downloaded PNG.
+Browser tests require Chromium and Node with global `WebSocket`. Set
+`CHROMIUM_BIN` to the browser executable if needed. Chart.js, Three.js and
+Open Sans are served locally. Optional `PLOT_SCREENSHOT_DIR` saves desktop
+screenshots and a downloaded PNG. Run the JavaScript suite as well.
+
+```bash
+node --test tests/js/*.test.cjs
+```
 
 Check migrations and Django configuration:
 
@@ -1799,7 +1866,8 @@ Use the Windows interpreter path shown above when running these commands in
 PowerShell. Run these checks with local development settings, not production
 database credentials. The [operator runbook](docs/deployment/public-pilot.md#smoke-test-sequence)
 also describes manual registration, ORCID, upload, sharing, export, and persistence
-checks for the deployed website. Automated tests do not replace those checks.
+checks for the deployed website. See the [release review](docs/qa/2026-12-17-release-readiness.md)
+for test coverage, sample measurements and outstanding infrastructure checks.
 
 ## Development Priorities
 

@@ -1,0 +1,63 @@
+{% extends "layouts/base-auth.html" %}
+{% load static %}
+{% block title %}Data and privacy{% endblock title %}
+{% block loader %}{% endblock loader %}
+
+{% block content %}
+<main class="container py-4">
+  <div class="row justify-content-center">
+    <article class="col-lg-9 col-xl-8">
+      <a href="{% url 'index' %}" class="d-inline-flex align-items-center gap-2 text-dark mb-3">
+        <img src="{% static 'assets/images/logo-icon.svg' %}" width="32" height="32" alt="">
+        <strong>Materials Simulation Data Platform</strong>
+      </a>
+      <div class="card">
+        <div class="card-body p-4">
+          <h1 class="h3 mb-3">Data and privacy</h1>
+          <p>During the pilot, use sample data you have permission to share. Keep your own copy.
+            Before using confidential or restricted research, confirm storage, backups and access
+            arrangements with your institution and the platform operator.</p>
+
+          <h2 class="h5 mt-4">Who can read an object?</h2>
+          <p>Check <code>shared_with</code> in each object before uploading. Access applies to the
+            entire object, including extra fields, names, file paths and sharing metadata.</p>
+          <ul>
+            <li><code>c</code> keeps it private to you and any users you explicitly name.</li>
+            <li><code>all</code> makes it available to all signed in users. Anyone who can register
+              can then read and download it. Public records can also appear in Live Data Objects.</li>
+          </ul>
+          <p>People with access can see your username. Only the owner can delete the object.
+            Owners can choose Make private under Sharing to end public access and remove previous recipients.
+            Removing a recipient stops future access through that share. It cannot recall downloaded
+            copies. Check the original sharing metadata again before uploading an exported file.</p>
+
+          <h2 class="h5 mt-4">What stays on the server?</h2>
+          <p>The platform stores each accepted object separately with its owner, access settings
+            and searchable summaries. Original JSON files are temporary during processing.
+            Background upload reports can contain file names, titles, identifiers and validation details.
+            They are scheduled for cleanup after {{ report_days }} days.</p>
+          <p>Sharing history can remain visible to the owner after a share ends. Deleting a record
+            removes the live object. Copies in backups follow the storage operator's retention policy.</p>
+
+          <h2 class="h5 mt-4">Accounts and browsers</h2>
+          <p>Registration requires a verified email address, including when you start with ORCID. The platform uses your account details for sign in, recovery and sharing.
+            When you connect ORCID, the platform stores your ORCID iD and can fill empty profile
+            fields from public information. Verification and recovery messages go through the configured email service. Only verified addresses can receive password reset links.</p>
+          <p>Browser cookies keep you signed in and protect forms. Sign out on shared computers.
+            In Account Settings, use <strong>Sign out other devices</strong> to keep only your current
+            browser session. Keep secrets out of searches because search terms can appear in browser history.</p>
+          <div class="d-flex gap-2 pt-2">
+            {% if request.user.is_authenticated %}
+              <a class="btn btn-primary" href="{% url 'account_settings' %}">Account Settings</a>
+              <a class="btn btn-outline-secondary" href="{% url 'upload_json' %}">Upload Data</a>
+            {% else %}
+              <a class="btn btn-primary" href="{% url 'register' %}">Create Account</a>
+              <a class="btn btn-outline-secondary" href="{% url 'login' %}">Login</a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </article>
+  </div>
+</main>
+{% endblock content %}

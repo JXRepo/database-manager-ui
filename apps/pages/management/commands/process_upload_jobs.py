@@ -10,6 +10,7 @@ from django.db import DatabaseError, close_old_connections, connections
 from django.utils import timezone
 
 from apps.pages.models import UploadWorkerInstance
+from apps.pages.recovery_dispatch import deliver_next, run_recovery_worker
 from apps.pages.upload_jobs import claim_upload_job, cleanup_upload_jobs, process_upload_job
 
 
@@ -21,7 +22,7 @@ class Command(BaseCommand):
     Process this service instance's upload queue independently of web requests
     """
 
-    help = "Process local staged uploads without automatically retrying interrupted jobs"
+    help = "Process staged uploads and queued password recovery requests"
 
     def add_arguments(self, parser):
         """
@@ -32,7 +33,7 @@ class Command(BaseCommand):
         parser : ArgumentParser
             Django command argument parser.
         """
-        parser.add_argument("--once", action="store_true", help="Process at most one queued submission")
+        parser.add_argument("--once", action="store_true", help="Process at most one upload and one recovery request")
 
     def handle(self, *args, **options):
         """
@@ -86,10 +87,13 @@ class Command(BaseCommand):
         UploadWorkerInstance.objects.update_or_create(
             pk=instance_id, defaults={"heartbeat_at": timezone.now()},
         )
-        thread = None
+        thread = recovery_thread = None
         if not options["once"]:
             thread = threading.Thread(target=heartbeat, name="upload-heartbeat", daemon=True)
             thread.start()
+            recovery_thread = threading.Thread(target=run_recovery_worker, args=(stopping,),
+                                               name="account-recovery", daemon=True)
+            recovery_thread.start()
         try:
             last_cleanup = 0
             while not stopping.is_set():
@@ -101,6 +105,7 @@ class Command(BaseCommand):
                 if job is not None:
                     process_upload_job(job)
                 if options["once"]:
+                    deliver_next()
                     break
                 if job is None:
                     stopping.wait(1)
@@ -108,6 +113,8 @@ class Command(BaseCommand):
             stopping.set()
             if thread:
                 thread.join(timeout=6)
+            if recovery_thread:
+                recovery_thread.join(timeout=settings.EMAIL_TIMEOUT + 1)
             UploadWorkerInstance.objects.filter(pk=instance_id).delete()
             cleanup_upload_jobs(instance_id)
             for signum, handler in previous.items():

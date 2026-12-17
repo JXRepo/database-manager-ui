@@ -29,27 +29,33 @@ def _array_type(items):
     return None
 
 
+def _split_value(value, path, key_chars, groups):
+    """Separate numeric series without retaining them in a recursive closure"""
+    # Keep subtrees with very long keys in the manifest instead of copying each key per array.
+    if key_chars > MAX_PATH_CHARS:
+        return value
+    if isinstance(value, dict):
+        return {
+            key: _split_value(child, path + [key], key_chars + len(key), groups)
+            for key, child in value.items()
+        }
+    if isinstance(value, list):
+        dtype = _array_type(value)
+        if dtype:
+            groups[(dtype, len(value))].append((path, value))
+            return None
+        if any(isinstance(child, (dict, list)) for child in value):
+            return [
+                _split_value(child, path + [index], key_chars, groups)
+                for index, child in enumerate(value)
+            ]
+    return value
+
+
 def _split(data):
     """Keep ordered keys in JSON and address arrays by path, never by HDF5 user names"""
     groups = defaultdict(list)
-
-    def visit(value, path, key_chars):
-        # A long parent key must never be copied into thousands of array paths.
-        # Such subtrees stay in the compressed manifest, with all values intact.
-        if key_chars > MAX_PATH_CHARS:
-            return value
-        if isinstance(value, dict):
-            return {key: visit(child, path + [key], key_chars + len(key)) for key, child in value.items()}
-        if isinstance(value, list):
-            dtype = _array_type(value)
-            if dtype:
-                groups[(dtype, len(value))].append((path, value))
-                return None
-            if any(isinstance(child, (dict, list)) for child in value):
-                return [visit(child, path + [index], key_chars) for index, child in enumerate(value)]
-        return value
-
-    metadata = visit(data, [], 0)
+    metadata = _split_value(data, [], 0, groups)
     paths = [[path for path, _ in rows] for rows in groups.values()]
     manifest = json.dumps(
         {"format": FORMAT, "metadata": metadata, "paths": paths},

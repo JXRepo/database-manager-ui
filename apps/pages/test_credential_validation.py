@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -7,9 +7,11 @@ from django.contrib.auth.models import User
 from django.db import DatabaseError
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone as django_timezone
 
 from .models import AccountProfile, RateLimitBucket
 from .rate_limits import consume_rate_limit
+from .registration_test_helpers import send_signup_code, verify_signup
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -27,10 +29,12 @@ class CredentialValidationTests(TestCase):
         self.data = {
             "mode": "register",
             "username": "new_researcher",
-            "email": "person@example.org",
+            "email": "DistinctiveResearcher@example.org",
             "password1": "Quartz!Mosaic72River",
             "password2": "Quartz!Mosaic72River",
         }
+
+        verify_signup(self, self.client, self.data["email"])
 
     def preview(self, **values):
         """
@@ -51,6 +55,23 @@ class CredentialValidationTests(TestCase):
             urlencode({**self.data, **values}),
             content_type="application/x-www-form-urlencoded",
         )
+
+    def test_registration_preview_does_not_lookup_names_before_inbox_confirmation(self):
+        User.objects.create_user(username="TakenName")
+        unverified = Client()
+        for code_sent in (False, True):
+            if code_sent:
+                send_signup_code(self, unverified, self.data["email"])
+            with patch("apps.pages.credential_validation.SignUpForm") as form:
+                result = unverified.post(self.path, {**self.data, "username": "TakenName"})
+                self.assertEqual(result.status_code, 403)
+                self.assertNotIn("errors", result.json())
+                form.assert_not_called()
+
+    def test_verified_browser_cannot_preview_another_email_or_an_expired_registration(self):
+        self.assertEqual(self.preview(email="different@example.org").status_code, 403)
+        with patch("django.utils.timezone.now", return_value=django_timezone.now() + timedelta(minutes=11)):
+            self.assertEqual(self.preview().status_code, 403)
 
     def test_available_credentials_return_empty_field_errors(self):
         """
@@ -162,14 +183,10 @@ class CredentialValidationTests(TestCase):
 
     def test_registration_email_is_validated_and_used_for_similarity(self):
         """
-        Include the optional email in the same validation used during signup
+        Include the required email in the same validation used during signup
         """
-        response = self.preview(email="invalid-address")
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()["errors"]["email"])
-
         response = self.preview(
-            email="DistinctiveResearcher@example.org",
+            email=self.data["email"],
             password1="DistinctiveResearcher!",
             password2="",
         )
@@ -186,17 +203,17 @@ class CredentialValidationTests(TestCase):
         self.assertEqual(AccountProfile.objects.count(), 0)
         self.assertNotIn(SESSION_KEY, self.client.session)
 
-    def test_registration_does_not_exclude_the_authenticated_username(self):
+    def test_signing_in_ends_registration_preview(self):
         """
-        Reserve the current name when previewing a separate registration
+        A different workflow cannot reuse an earlier inbox verification
         """
         user = User.objects.create_user(username="current_user", password="fixture")
         self.client.force_login(user)
 
         response = self.preview(username=user.username)
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()["errors"]["username"])
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("errors", response.json())
 
     def test_get_is_not_allowed(self):
         """
@@ -205,7 +222,7 @@ class CredentialValidationTests(TestCase):
         response = self.client.get(self.path)
 
         self.assertEqual(response.status_code, 405)
-        self.assertFalse(RateLimitBucket.objects.exists())
+        self.assertFalse(RateLimitBucket.objects.filter(scope="credential_validation").exists())
 
     def test_unknown_mode_is_rejected(self):
         """
@@ -224,13 +241,14 @@ class CredentialValidationTests(TestCase):
         response = protected_client.post(self.path, self.data)
 
         self.assertEqual(response.status_code, 403)
-        self.assertFalse(RateLimitBucket.objects.exists())
+        self.assertFalse(RateLimitBucket.objects.filter(scope="credential_validation").exists())
 
     def test_valid_csrf_token_allows_preview(self):
         """
         Allow a preview carrying the token issued on the registration page
         """
         protected_client = Client(enforce_csrf_checks=True)
+        protected_client.cookies.update(self.client.cookies)
         protected_client.get(reverse("register"))
         token = protected_client.cookies["csrftoken"].value
         response = protected_client.post(

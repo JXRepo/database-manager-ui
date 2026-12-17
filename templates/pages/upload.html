@@ -4,7 +4,7 @@
 {% block title %}Upload Data{% endblock title %}
 
 {% block content %}
-{% upload_limits as limits %}
+{% upload_limits request.user as limits %}
 <style>
   #upload-results > .alert {
     overflow-wrap: anywhere;
@@ -188,8 +188,17 @@
         <h5>Upload JSON Files</h5>
       </div>
       <div class="card-body">
-        <form id="uploadForm" method="post" enctype="multipart/form-data"{% if limits.background_enabled %} data-jobs-url="{% url 'upload_jobs' %}"{% endif %} data-max-files="{{ limits.max_files }}">
+        <form id="uploadForm" method="post" enctype="multipart/form-data"{% if limits.background_enabled %} data-jobs-url="{% url 'upload_jobs' %}"{% endif %}
+              data-max-files="{{ limits.max_files }}" data-max-file-bytes="{{ limits.file_bytes }}"
+              data-max-request-bytes="{{ limits.request_bytes }}" data-file-limit="{{ limits.file_size }}"
+              data-request-limit="{{ limits.combined_size }}">
           {% csrf_token %}
+          <p class="text-muted small mb-3">
+            Check <code>shared_with</code> in each object before uploading.
+            Use <code>c</code> for private data and optional named recipients.
+            Use <code>all</code> only to share with all signed in users.
+            <a href="{% url 'data_privacy' %}">Data and privacy</a>
+          </p>
 
           <div class="mb-4">
 
@@ -253,7 +262,7 @@
             <li><strong>Total size per submission:</strong> {{ limits.combined_size }}</li>
             <li><strong>Objects per submission:</strong> {{ limits.max_objects }}</li>
             <li><strong>JSON nesting depth:</strong> {{ limits.max_depth }} levels</li>
-            <li><strong>Stored JSON per user:</strong> {{ limits.stored_size }}</li>
+            <li><strong>Stored JSON per user:</strong> {{ limits.stored_size }}{% if limits.usage %} (<span id="uploadUsage">{{ limits.usage }}</span> used before compression){% endif %}</li>
             <li><strong>Upload attempts per user:</strong> {{ limits.attempts }} / {{ limits.window }}</li>
             {% if limits.background_enabled %}
             <li><strong>Active uploads per user:</strong> 1</li>

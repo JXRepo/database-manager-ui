@@ -1,6 +1,6 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm, AuthenticationForm
-from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm, UserCreationForm, UsernameField
+from django.contrib.auth.hashers import check_password
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import password_validators_help_text_html
 from django.core.validators import URLValidator
@@ -10,42 +10,50 @@ from django.core.validators import URLValidator
 class SignUpForm(UserCreationForm):
     """Custom user registration form"""
 
-    username = forms.CharField(
+    username = UsernameField(
+        max_length=150,
         help_text="No spaces.",
         widget=forms.TextInput(
             attrs={
                 "class": "form-control",
                 "placeholder": "Username",
+                "autocomplete": "username",
             }
         )
     )
 
     email = forms.EmailField(
-        required=False,
+        max_length=254,
         widget=forms.EmailInput(
             attrs={
                 "class": "form-control",
-                "placeholder": "Email (optional)",
+                "readonly": True,
+                "placeholder": "Verified email",
+                "autocomplete": "email",
             }
         ),
     )
 
     password1 = forms.CharField(
+        label="Password", strip=False,
         help_text="At least 8 characters.",
         widget=forms.PasswordInput(
             attrs={
                 "class": "form-control",
                 "placeholder": "Password",
+                "autocomplete": "new-password",
             }
         ),
     )
 
     password2 = forms.CharField(
+        label="Confirm password", strip=False,
         help_text="Enter the same password again.",
         widget=forms.PasswordInput(
             attrs={
                 "class": "form-control",
                 "placeholder": "Confirm password",
+                "autocomplete": "new-password",
             }
         ),
     )
@@ -66,20 +74,24 @@ class SignUpForm(UserCreationForm):
 class SignInForm(AuthenticationForm):
     """Custom user login form"""
 
-    username = forms.CharField(
+    username = UsernameField(
+        max_length=150,
         widget=forms.TextInput(
             attrs={
                 "class": "form-control",
                 "placeholder": "Username",
+                "autocomplete": "username",
             }
         )
     )
 
     password = forms.CharField(
+        strip=False,
         widget=forms.PasswordInput(
             attrs={
                 "class": "form-control",
                 "placeholder": "Password",
+                "autocomplete": "current-password",
             }
         )
     )
@@ -107,11 +119,13 @@ class AccountSettingsForm(forms.ModelForm):
         "research_keywords",
     )
 
-    username = forms.CharField(
+    username = UsernameField(
+        max_length=150,
         widget=forms.TextInput(
             attrs={
                 "class": "form-control",
                 "placeholder": "Username",
+                "autocomplete": "username",
             }
         )
     )
@@ -122,6 +136,7 @@ class AccountSettingsForm(forms.ModelForm):
             attrs={
                 "class": "form-control",
                 "placeholder": "Email (optional)",
+                "autocomplete": "email",
             }
         ),
     )
@@ -136,6 +151,7 @@ class AccountSettingsForm(forms.ModelForm):
     )
 
     institution = forms.CharField(
+        max_length=255,
         required=False,
         widget=forms.TextInput(
             attrs={
@@ -184,6 +200,13 @@ class AccountSettingsForm(forms.ModelForm):
         ),
     )
 
+    current_password = forms.CharField(
+        required=False,
+        strip=False,
+        help_text="Required only when changing your username or email address.",
+        widget=forms.PasswordInput(attrs={"class": "form-control", "autocomplete": "current-password"}),
+    )
+
     class Meta:
         model = User
         fields = ("username", "email")
@@ -222,6 +245,15 @@ class AccountSettingsForm(forms.ModelForm):
             raise forms.ValidationError("A user with that username already exists.")
 
         return username
+
+    def clean(self):
+        """Confirm changes to login and recovery details against the locked user"""
+        cleaned = super().clean()
+        if {"username", "email"}.intersection(self.changed_data):
+            password = cleaned.get("current_password")
+            if not password or not check_password(password, self.instance.password):
+                self.add_error("current_password", "Enter your current password to change your username or email.")
+        return cleaned
 
     def clean_institution(self):
         """Return the normalized institution value"""

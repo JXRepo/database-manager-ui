@@ -13,16 +13,6 @@ let browser;
 let socket;
 
 async function main() {
-  const assets = new Map();
-  const urls = [
-    'https://cdn.jsdelivr.net/npm/three@0.167.1/build/three.module.js',
-    'https://cdn.jsdelivr.net/npm/three@0.167.1/examples/jsm/controls/OrbitControls.js',
-  ];
-  for (const url of urls) {
-    const response = await fetch(url, {signal: AbortSignal.timeout(30000)});
-    assert.ok(response.ok, `Unable to load the application's Three.js dependency: ${url}`);
-    assets.set(url, await response.text());
-  }
   browser = spawn(process.env.CHROMIUM_BIN || '/usr/bin/chromium', [
     '--headless', '--no-sandbox', '--disable-dev-shm-usage', '--use-gl=angle',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--remote-debugging-port=0',
@@ -60,17 +50,14 @@ async function main() {
     else request.resolve(message.result);
   });
   async function fulfill(message) {
-    const {requestId, request} = message.params;
-    let body = assets.get(request.url);
-    if (body === undefined) {
-      const response = await send('Fetch.getResponseBody', {requestId}, message.sessionId);
-      body = (response.base64Encoded ? Buffer.from(response.body, 'base64').toString() : response.body)
-        .replace(/\r\n/g, '\n');
-      const marker = '  state.resetCameraView();\n\n  const resetButton';
-      assert.ok(body.includes(marker), 'Viewer test instrumentation point is missing');
-      body = body.replace(marker, '  window.__bcTest = {state, items, tensorGroup, baseCube};\n' + marker);
-      body += '\nwindow.__bcThree = THREE;\n';
-    }
+    const {requestId} = message.params;
+    const response = await send('Fetch.getResponseBody', {requestId}, message.sessionId);
+    let body = (response.base64Encoded ? Buffer.from(response.body, 'base64').toString() : response.body)
+      .replace(/\r\n/g, '\n');
+    const marker = '  state.resetCameraView();\n\n  const resetButton';
+    assert.ok(body.includes(marker), 'Viewer test instrumentation point is missing');
+    body = body.replace(marker, '  window.__bcTest = {state, items, tensorGroup, baseCube};\n' + marker);
+    body += '\nwindow.__bcThree = THREE;\n';
     await send('Fetch.fulfillRequest', {requestId, responseCode:200,
       responseHeaders:[{name:'Content-Type',value:'text/javascript'},{name:'Access-Control-Allow-Origin',value:'*'}],
       body:Buffer.from(body).toString('base64')}, message.sessionId);
@@ -81,9 +68,9 @@ async function main() {
   await command('Runtime.enable');
   await command('Emulation.setEmulatedMedia', {features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await command('Network.enable');
+  await command('Network.setBlockedURLs', {urls: ['https://*']});
   await command('Network.setCookie', {name:config.cookieName,value:config.session,url:config.baseUrl});
   await command('Fetch.enable', {patterns:[
-    ...urls.map(urlPattern => ({urlPattern,requestStage:'Request'})),
     {urlPattern:'*mechanical-bc-viewer.js*',requestStage:'Response'},
   ]});
   const evaluate = async expression => {

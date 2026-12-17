@@ -3,10 +3,10 @@ import weakref
 
 from django.contrib.auth.models import User
 from django.db import connection
-from django.db.models.signals import post_init
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from unittest.mock import patch
 
 from apps.dyn_api.metadata_compat import metadata_view
 from .models import JSONData
@@ -64,6 +64,79 @@ class SearchCapacityTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["result_count"], 105)
         self.assertLessEqual(len(queries), 10)
+
+    def test_listing_and_common_filters_do_not_select_scientific_payloads(self):
+        private = JSONData.objects.create(owner=self.owner, data={
+            "Title": "Listing example", "Creator": ["Maria"],
+            "Phase": [{"Phase name": "Gold", "measurements": list(range(4096))}],
+            "Creator affiliation": "Metals Group", "software": "LAMMPS",
+            "keywords": ["atomistic", "grain"], "stress": {"stress_11": list(range(8192))},
+        })
+        private.shared_users.add(self.viewer)
+        for user, route, params in (
+            (self.owner, "json_data_list", {"phase": "gold", "creator": "maria"}),
+            (self.viewer, "share", {}),
+            (self.viewer, "search", {"access": "shared_with_me"}),
+            (self.viewer, "search", {"title": "listing", "creator": "Metals", "software": "lammps"}),
+        ):
+            with self.subTest(route=route, params=params):
+                self.client.force_login(user)
+                with CaptureQueriesContext(connection) as captured:
+                    response = self.client.get(reverse(route), params)
+                self.assertContains(response, "Listing example")
+                if route != "share":
+                    self.assertContains(response, "atomistic")
+                self.assertFalse(any("hdf5_payload" in row["sql"] for row in captured))
+        private.shared_users.clear()
+        self.assertNotContains(self.client.get(reverse("search"), {"title": "listing"}), "Listing example")
+
+    def test_stale_and_unusual_listing_metadata_use_the_original_without_crashing(self):
+        unusual = JSONData.objects.create(owner=self.viewer, data={
+            "identifier": "complex-fields", "creator": [{"name": ["Mila", "Joe"]}],
+            "software": [{"name": 42}], "title": "Complex descriptions",
+        })
+        self.assertContains(self.client.get(reverse("json_data_list"), {"creator": "mila"}), "complex-fields")
+        JSONData.objects.filter(pk=unusual.pk).update(data={
+            "title": "New description", "identifier": "after-update", "keywords": ["x" * 14000],
+        })
+        response = self.client.get(reverse("search"), {"title": "new description"})
+        self.assertContains(response, "after-update")
+        self.assertContains(response, "x" * 14000)
+        self.assertNotContains(response, "complex-fields")
+
+    def test_keyword_lookup_uses_complete_short_text_and_reads_only_large_or_stale_records(self):
+        from .object_hdf5 import decode_object
+
+        small = JSONData.objects.create(owner=self.viewer, data={
+            "identifier": "search-index-51", "title": "Mixed case", "notes": "Needle β-Cal",
+            "input_path": "ignoredsecret", "extra": ["7.345", False],
+            "phase": [{"phase_name": "FCC", "parameter": "needle"}],
+            "stress": {"stress_11": [index / 100 for index in range(12000)]},
+        })
+        big = JSONData.objects.create(owner=self.viewer, data={
+            "title": "Large notes", "description": "x" * 16000 + " needle",
+        })
+        newest = JSONData.objects.create(owner=self.viewer, data={"title": "Stale title"})
+        JSONData.objects.filter(pk=newest.pk).update(data={"title": "New needle"})
+        with patch("apps.pages.object_storage.decode_object", wraps=decode_object) as decode:
+            response = self.client.get(reverse("search"), {"keyword": "NEEDLE", "access": "my_data"})
+        self.assertEqual([row.pk for row in response.context["data_objects"]], [newest.pk, big.pk, small.pk])
+        self.assertEqual(decode.call_count, 2)
+        self.assertNotIn("ignoredsecret", str(small.collection_summary["listing"]))
+        for term, expected in (("β-cal", [small.pk]), ("ignoredsecret", []),
+                               ("7.345", []), ("stale", []), ("1.21", [])):
+            response = self.client.get(reverse("search"), {"keyword": term, "access": "my_data"})
+            self.assertEqual([row.pk for row in response.context["data_objects"]], expected)
+
+    def test_cached_keywords_use_current_uploader_and_active_grants(self):
+        record = JSONData.objects.create(owner=self.owner, data={"title": "Metal point"})
+        record.shared_users.add(self.viewer)
+        User.objects.filter(pk=self.owner.pk).update(username="RenamedOwner")
+        for term, count in (("RenamedOwner shared", 1), ("capacity_owner", 0)):
+            response = self.client.get(reverse("search"), {"keyword": term})
+            self.assertEqual(response.context["result_count"], count)
+        record.shared_users.remove(self.viewer)
+        self.assertEqual(self.client.get(reverse("search"), {"keyword": "RenamedOwner shared"}).context["result_count"], 0)
 
     def test_private_searches_keep_permissions_and_badges_with_bounded_queries(self):
         """
@@ -132,38 +205,29 @@ class SearchCapacityTests(TestCase):
         loaded = []
         peak_loaded = 0
 
-        def observe_loaded_object(sender, instance, **kwargs):
-            """
-            Count live raw payloads without retaining their model instances
+        # A deferred field access inside post_init would issue another query.
+        # Track the raw dictionaries at the decoder, before annotation or model setup.
+        from .object_storage import decode_object
 
-            Parameters
-            ----------
-            sender : type
-                Model emitting the initialization signal.
-            instance : JSONData
-                Newly initialized database object.
-            **kwargs : dict
-                Additional signal metadata.
-            """
+        class TrackedData(dict):
+            pass
+
+        def observe_payload(image):
             nonlocal peak_loaded
-            loaded.append(weakref.ref(instance))
-            live_count = 0
-            for reference in loaded:
-                obj = reference()
-                if obj is not None and "bulk_data" in obj.data:
-                    live_count += 1
-            peak_loaded = max(peak_loaded, live_count)
+            data = TrackedData(decode_object(image))
+            self.assertIn("bulk_data", data)
+            loaded.append(weakref.ref(data))
+            peak_loaded = max(peak_loaded, sum(reference() is not None for reference in loaded))
+            return data
 
-        post_init.connect(observe_loaded_object, sender=JSONData, weak=False)
-        try:
+        with patch("apps.pages.object_storage.decode_object", new=observe_payload):
             response = self.client.get(reverse("search"), {"keyword": "nonexistent"})
-        finally:
-            post_init.disconnect(observe_loaded_object, sender=JSONData)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["result_count"], 0)
         self.assertEqual(len(loaded), 8)
         self.assertLessEqual(peak_loaded, 2)
+        self.assertFalse(any(reference() is not None for reference in loaded))
 
     def test_results_keep_summaries_without_retaining_raw_json(self):
         """

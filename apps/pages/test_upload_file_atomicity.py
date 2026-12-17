@@ -314,7 +314,7 @@ class UploadFileAtomicityTests(TestCase):
         first = self._data("Committed before recheck failure", "before-recheck")
         second = [self._data("Candidate before late conflict", "late-candidate"),
                   self._data("Conflict caught during save", "recheck-blocker")]
-        with patch("apps.pages.views._identifier_exists", return_value=False):
+        with patch("apps.pages.views.existing_identifiers", return_value=set()):
             response = self._upload_files(first, second, self._data("Valid after conflict", "after-recheck"))
 
         self.assertEqual(JSONData.objects.count(), 3)

@@ -19,7 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import AccountProfile, JSONData, ResearchCollection, SavedStudyAnalysis
-from .test_plot_browser import PlotLiveServerThread
+from .browser_test_server import BrowserServerThread
 
 
 @override_settings(DEBUG=True, ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
@@ -28,7 +28,7 @@ class StudyAnalysisBrowserTests(StaticLiveServerTestCase):
     Follow a complete private analysis through native and enhanced controls.
     """
 
-    server_thread_class = PlotLiveServerThread
+    server_thread_class = BrowserServerThread
 
     def test_saved_analysis_and_difference_navigation(self):
         """

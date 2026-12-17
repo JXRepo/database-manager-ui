@@ -7,6 +7,7 @@ import re
 from urllib.parse import unquote, urlsplit
 
 from apps.dyn_api.metadata_compat import field_name, field_value, metadata_view
+from .my_data_filters import listing_projection
 from .study_comparison import SUMMARY_VERSION, build_study_projection
 from .study_map import build_map_projection
 
@@ -157,6 +158,7 @@ def build_collection_summary(raw_data, *, graph_facets=None):
     """
     conflicts = []
     data = metadata_view(raw_data, conflicts=conflicts)
+    listing = listing_projection(data)
     if graph_facets is not None:
         from .graph_facets import extract_facets
 
@@ -189,6 +191,7 @@ def build_collection_summary(raw_data, *, graph_facets=None):
     title = "; ".join(_names(data.get("title"))) or identifier or "Untitled data object"
     return {
         "summary_version": SUMMARY_VERSION, "comparison": comparison, "parameter_map": parameter_map,
+        "listing": listing,
         "title": title, "identifier": identifier,
         "software": "; ".join(software),
         "software_version": _version_text(data.get("software_version")),

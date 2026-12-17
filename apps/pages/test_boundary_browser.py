@@ -12,6 +12,7 @@ from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from .browser_test_server import BrowserServerThread
 from .models import AccountProfile, JSONData
 
 
@@ -20,6 +21,8 @@ class BoundaryBrowserTests(StaticLiveServerTestCase):
     """
     Verify boundary diagrams in a real browser against isolated test data
     """
+
+    server_thread_class = BrowserServerThread
 
     def test_all_boundary_locations_and_tensor_records_on_desktop(self):
         """

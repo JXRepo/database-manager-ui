@@ -64,7 +64,7 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     if (profile) rmSync(profile, {recursive: true, force: true});
   });
 
-  async function page(t) {
+  async function page(t, limits = false) {
     const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
     const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
     t.after(() => send('Target.closeTarget', {targetId}));
@@ -76,7 +76,7 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     const template = readFileSync(join(__dirname, '../../templates/pages/upload.html'), 'utf8');
     const form = template.match(/<form id="uploadForm"[\s\S]*?<\/form>/)[0]
       .replace(/{%[\s\S]*?%}|{{[\s\S]*?}}/g, '');
-    await evaluate(`document.body.innerHTML = ${JSON.stringify(form + '<div id="upload-results"></div>')};
+    await evaluate(`document.body.innerHTML = ${JSON.stringify(form + '<div id="upload-results"></div><span id="uploadUsage">0 bytes</span>')};
       window.alerts = [];
       window.alert = message => window.alerts.push(message);
       window.requests = [];
@@ -119,6 +119,9 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
       window.submit = () => document.getElementById('uploadForm').dispatchEvent(
         new Event('submit', {bubbles: true, cancelable: true}));
     `);
+    if (limits) await evaluate(`Object.assign(uploadForm.dataset, {
+      maxFileBytes: '3', maxRequestBytes: '6', fileLimit: '3 bytes', requestLimit: '6 bytes'
+    })`);
     await evaluate(readFileSync(scriptPath, 'utf8'));
     await evaluate(`document.dispatchEvent(new Event('DOMContentLoaded'));
       window.dispatchEvent(new PageTransitionEvent('pageshow'));`);
@@ -192,12 +195,13 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
       rows: ['Uploaded', 'Failed', 'Processing'], spinners: 1, report: '',
     });
     const final = await evaluate(`deliver([{type:'file_result',index:2,status:'uploaded',saved_count:1},
-      {type:'complete',summary:'2 uploaded, 1 failed.',level:'warning',report_html:'<p>Missing: phase</p>'}],true)
+      {type:'complete',summary:'2 uploaded, 1 failed.',usage:'37 KiB',level:'warning',report_html:'<p>Missing: phase</p>'}],true)
       .then(() => ({rows:rowStates(),spinners:activeSpinners(),report:document.getElementById('upload-results').textContent,
         busy:uploadForm.getAttribute('aria-busy'),disabled:uploadButton.disabled,repeat:submit(),requests:requests.length}))`);
     assert.deepEqual(final, {rows: ['Uploaded', 'Failed', 'Uploaded'], spinners: 0,
       report: '2 uploaded, 1 failed.Missing: phase', busy: 'false', disabled: true, repeat: false, requests: 1});
     assert.equal(await evaluate('uploadStatus.hidden'), true);
+    assert.equal(await evaluate('uploadUsage.textContent'), '37 KiB');
     assert.equal(await evaluate('document.querySelector("#upload-results > .alert").getAttribute("role")'), 'status');
     assert.deepEqual(await evaluate(`selectFiles(['new.json']); ({disabled:uploadButton.disabled,rows:rowStates()})`), {
       disabled: false, rows: ['Waiting'],
@@ -312,7 +316,7 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     });
   }
 
-  for (const [code, message] of [[400, 'Too many data objects.'], [403, 'Reload this page'], [429, 'Too many upload attempts'], [503, 'temporarily unavailable']]) {
+  for (const [code, message] of [[400, 'Too many data objects.'], [403, 'Reload this page'], [413, 'too large'], [429, 'Too many upload attempts'], [503, 'temporarily unavailable']]) {
     test(`HTTP ${code} gives clear guidance without displaying an error page`, async t => {
       const evaluate = await page(t);
       const result = await evaluate(`responseOverride = new Response(${JSON.stringify(code === 400 ? JSON.stringify({error: message}) : '<script>alert(1)</script>')},
@@ -357,6 +361,41 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     assert.match(result.message, /Check My Data before/);
     assert.equal(result.repeat, false);
     assert.equal(result.requests, 1);
+  });
+
+  test('rejects oversized batches locally and accepts the exact limit after reselection', async t => {
+    const evaluate = await page(t, true);
+    const result = await evaluate(`dropFiles(['a.json','b.json','c.json','d.json']);
+      ({sent:submit(), disabled:uploadButton.disabled, message:uploadStatus.textContent, count:requests.length})`);
+    assert.equal(result.sent, false);
+    assert.equal(result.disabled, true);
+    assert.match(result.message, /6 bytes/);
+    assert.equal(result.count, 0);
+    const retry = await evaluate(`selectFiles(['a.json','b.json','c.json']);
+      ({disabled:uploadButton.disabled,hidden:uploadStatus.hidden,sent:submit(),count:requests.length})`);
+    assert.deepEqual(retry, {disabled:false, hidden:true, sent:false, count:1});
+  });
+
+  test('warns about large files without silently removing them or rejecting valid neighbors', async t => {
+    const evaluate = await page(t, true);
+    const first = await evaluate(`window.pick = (withNeighbor) => {
+        const files = new DataTransfer();
+        files.items.add(new File(['[{}]'], 'large.json'));
+        if (withNeighbor) files.items.add(new File(['{}'], 'small.json'));
+        const input = document.getElementById('file-input');
+        input.files = files.files; input.dispatchEvent(new Event('change'));
+      }; pick(false);
+      ({disabled:uploadButton.disabled,message:uploadStatus.textContent,count:requests.length})`);
+    assert.equal(first.disabled, true);
+    assert.match(first.message, /3 bytes/);
+    assert.equal(first.count, 0);
+    const both = await evaluate(`pick(true); ({
+      rows:rowStates(), disabled:uploadButton.disabled, message:uploadStatus.textContent,
+      sent:submit(), names:requests[0].options.body.getAll('file').map(file => file.name)})`);
+    assert.deepEqual(both.rows, ['Too large', 'Waiting']);
+    assert.equal(both.disabled, false);
+    assert.match(both.message, /3 bytes/);
+    assert.deepEqual(both.names, ['large.json', 'small.json']);
   });
 
   test('file selection still enforces five files and renders filenames only as text', async t => {

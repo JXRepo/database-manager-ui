@@ -150,9 +150,6 @@ const {join} = require('node:path');
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls:['https://*']});
-    if (process.env.CHARTJS_TEST_BUNDLE) {
-      await command('Page.addScriptToEvaluateOnNewDocument', {source:readFileSync(process.env.CHARTJS_TEST_BUNDLE,'utf8')});
-    }
     await command('Network.setCookie', {name:process.env.STUDY_COOKIE_NAME,value:process.env.STUDY_SESSION,url:base,path:'/'});
     await send('Browser.setDownloadBehavior', {behavior:'allow',downloadPath:artifacts});
     await command('Emulation.setDeviceMetricsOverride', {width:1440,height:1000,deviceScaleFactor:1,mobile:false});
@@ -263,14 +260,16 @@ const {join} = require('node:path');
       'The graph focuses the records currently being compared');
     const detailUrl = await evaluate(`document.querySelector('#collection-object-${cases.baseline}-info .graph-source-link').href`);
     assert.ok(new URL(detailUrl).searchParams.get('graph_context'));
+    await command('Network.setCacheDisabled', {cacheDisabled:true});
+    await command('Network.setBlockedURLs', {urls:['https://*', '*chart.umd.min.js*']});
     await navigate(detailUrl);
-    if (!process.env.CHARTJS_TEST_BUNDLE) {
-      assert.ok(await evaluate(`document.querySelector('#plot-status').textContent.includes('CSV')
-        && document.querySelector('#download-plot-btn').disabled
-        && document.querySelector('#x-raw-pre').textContent.includes('0.001')
-        && document.querySelector('#y-raw-pre').textContent.includes('10.123456789')`),
-        'Raw values and CSV remain available when the chart library is blocked');
-    }
+    assert.ok(await evaluate(`document.querySelector('#plot-status').textContent.includes('CSV')
+      && document.querySelector('#download-plot-btn').disabled
+      && document.querySelector('#x-raw-pre').textContent.includes('0.001')
+      && document.querySelector('#y-raw-pre').textContent.includes('10.123456789')`),
+      'Raw values and CSV remain available when the chart library is blocked');
+    await command('Network.setBlockedURLs', {urls:['https://*']});
+    await command('Network.setCacheDisabled', {cacheDisabled:false});
     const returnUrl = await evaluate(`document.querySelector('#graph-return-context').href`);
     assert.equal(new URL(returnUrl).searchParams.get('compare'),[cases.baseline,cases.changed,cases.missing,cases.ambiguous].join(','));
     assert.equal(new URL(returnUrl).searchParams.get('differences'),'1',

@@ -1,6 +1,8 @@
 from django.contrib.auth.models import User
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+
+from .registration_test_helpers import TEST_EMAIL, verify_signup
 from django.utils import timezone
 
 from .models import AccountProfile
@@ -43,9 +45,11 @@ class GettingStartedTests(TestCase):
         """
         Include newly registered accounts even though registration signs them in
         """
+        verify_signup(self, self.client)
         response = self.client.post(
             reverse("register"),
             {
+                "email": TEST_EMAIL,
                 "username": "just-registered",
                 "password1": "Forest!Bridge83Copper",
                 "password2": "Forest!Bridge83Copper",

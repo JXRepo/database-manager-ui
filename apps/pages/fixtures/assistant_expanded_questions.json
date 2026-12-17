@@ -32,12 +32,12 @@
             "max_candidates": 4
           },
           "required_facts": [
-            "Email is optional for platform registration.",
-            "Registration does not require email verification; a saved email supports password recovery when delivery is configured."
+            "Registration requires email verification before account creation, including for new ORCID identities.",
+            "Enter the verification code in the same browser within ten minutes."
           ],
           "must_not_claim": [
-            "Email is required.",
-            "An activation email will be sent."
+            "Email is optional.",
+            "An account is created before email confirmation."
           ]
         }
       ]

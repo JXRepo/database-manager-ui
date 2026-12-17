@@ -32,9 +32,11 @@ def getting_started_context(request):
     if route_name in {"login", "register", "orcid_setup_credentials"}:
         return {}
 
-    dismissed = AccountProfile.objects.filter(
-        user=request.user, getting_started_dismissed_at__isnull=False
-    ).exists()
+    dismissed = getattr(request, "getting_started_dismissed", None)
+    if dismissed is None:
+        dismissed = AccountProfile.objects.filter(
+            user=request.user, getting_started_dismissed_at__isnull=False
+        ).exists()
     return {
         "getting_started_dismissed": dismissed,
         "show_getting_started": not dismissed and route_name != "getting_started",

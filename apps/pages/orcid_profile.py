@@ -331,6 +331,17 @@ def _current_employment(data, profile):
     return {"institution": employments[0]["institution"]}
 
 
+def initial_orcid_profile(orcid, access_token):
+    """Extract optional public display fields without retaining a token or email"""
+    api_url = _PUBLIC_API_URLS.get(settings.ORCID_BASE_URL.rstrip("/"))
+    if not access_token or api_url is None:
+        return {}
+    values = _public_person(_read_section(api_url, orcid, "person", access_token))
+    employment = _read_section(api_url, orcid, "employments", access_token)
+    values.update(_current_employment(employment, AccountProfile()))
+    return {name: value for name, value in values.items() if value}
+
+
 def fill_missing_orcid_profile(user_id, orcid, access_token):
     """
     Fill blank account details after successful ORCID authentication

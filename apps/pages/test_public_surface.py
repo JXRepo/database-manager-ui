@@ -1,8 +1,10 @@
 from unittest.mock import patch
 
 from django.db import DatabaseError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import Resolver404, resolve, reverse
+
+from .registration_test_helpers import verify_signup
 
 
 class PublicSurfaceTests(TestCase):
@@ -68,6 +70,17 @@ class PublicSurfaceTests(TestCase):
 
                 self.assertEqual(response.status_code, 200)
 
+    @override_settings(ORCID_CLIENT_ID="")
+    def test_orcid_login_failures_are_visible_once_without_echoing_callback_values(self):
+        for url, text in (
+            (reverse("orcid_login"), "ORCID sign in is not configured"),
+            (reverse("orcid_callback") + "?code=private-callback", "ORCID sign in could not be verified"),
+        ):
+            page = self.client.get(url, follow=True)
+            self.assertContains(page, text)
+            self.assertNotContains(page, "private-callback")
+            self.assertNotContains(self.client.get(reverse("login")), text)
+
     def test_registration_help_is_rendered_and_linked_to_inputs(self):
         """
         Show registration guidance and associate it with its input
@@ -75,6 +88,7 @@ class PublicSurfaceTests(TestCase):
         Both hints use the same plain text style and remain available to
         assistive technology when the registration page is rendered.
         """
+        verify_signup(self, self.client)
         response = self.client.get(reverse("register"))
         form = response.context["form"]
 

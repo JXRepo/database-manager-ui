@@ -6,9 +6,6 @@ const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 
 (async () => {
-  const library = process.env.CHARTJS_TEST_BUNDLE
-    ? readFileSync(process.env.CHARTJS_TEST_BUNDLE, 'utf8')
-    : await (await fetch('https://cdn.jsdelivr.net/npm/chart.js', {signal: AbortSignal.timeout(30000)})).text();
   const profile = mkdtempSync(join(tmpdir(), 'collection-browser-'));
   const artifacts = process.env.COLLECTION_ARTIFACT_DIR || join(tmpdir(), 'research-collections-navigation-qa');
   mkdirSync(artifacts, {recursive: true});
@@ -200,7 +197,6 @@ const {join} = require('node:path');
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls: ['https://*']});
-    await command('Page.addScriptToEvaluateOnNewDocument', {source: library});
     await command('Network.setCookie', {name: process.env.COLLECTION_COOKIE_NAME,
       value: process.env.COLLECTION_SESSION, url: process.env.COLLECTION_BASE_URL, path: '/'});
     await send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: artifacts});

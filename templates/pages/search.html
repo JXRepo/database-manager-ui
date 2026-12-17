@@ -944,6 +944,7 @@
         <h5 class="mb-3">Search Results <span class="text-muted small fw-normal" id="searchResultCount">{{ result_count }} total</span></h5>
       {% endif %}
       {% if data_objects %}
+      {% include "includes/result_pages.html" %}
       <form method="post" action="{% url 'export_selected_search_results' %}" id="searchSelectionForm">
         {% csrf_token %}
         {% if graph_context %}<input type="hidden" name="graph_context" value="{{ graph_context }}">{% endif %}
@@ -952,7 +953,7 @@
           <div class="selection-left">
             <label class="mb-0">
               <input type="checkbox" class="form-check-input me-2" id="selectAllResults">
-              Select all
+              {% if result_page.has_other_pages %}Select this page{% else %}Select all{% endif %}
             </label>
             <span class="selection-count" id="selectedResultCount">0 selected</span>
           </div>
@@ -1083,6 +1084,7 @@
           {% endfor %}
         </div>
       </form>
+      {% include "includes/result_pages.html" %}
       {% else %}
       <div class="card">
         <div class="card-body">
@@ -1115,7 +1117,7 @@
 
 
 <script src="{% static 'assets/js/advanced-search.js' %}"></script>
-<script>
+<script nonce="{{ request.script_nonce }}">
   document.addEventListener("DOMContentLoaded", function () {
     const collapses = document.querySelectorAll(".soft-accordion .accordion-collapse");
     const resultCheckboxes = Array.from(document.querySelectorAll(".result-checkbox"));

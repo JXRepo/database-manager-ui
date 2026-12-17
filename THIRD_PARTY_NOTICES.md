@@ -40,6 +40,21 @@ The project source and upstream license are available in the
 [django-admin-datta repository](https://github.com/app-generator/django-admin-datta).
 Retain the MIT notice when copying or redistributing the applicable code or assets.
 
+## Browser libraries and fonts
+
+The application serves these files from [static/vendor](static/vendor).
+The pinned npm archives were checked against their registry integrity digests.
+
+| Package | Files and changes | License |
+| --- | --- | --- |
+| [Chart.js 4.6.3](https://www.npmjs.com/package/chart.js/v/4.6.3) | `chart.js/chart.umd.min.js`, with the source map reference removed | [MIT](LICENSES/chart.js-MIT.txt) |
+| [three 0.167.1](https://www.npmjs.com/package/three/v/0.167.1) | `three/three.module.min.js` and `three/OrbitControls.js` | [MIT](LICENSES/three-MIT.txt) |
+| [Open Sans 5.3.1](https://www.npmjs.com/package/@fontsource-variable/open-sans/v/5.3.1) | Fontsource variable WOFF2 files in `open-sans/files`. The CSS uses the existing Open Sans family name | [SIL Open Font License](LICENSES/open-sans-OFL.txt) |
+
+Retain the license notices with copies. When updating a package, verify its
+published archive, refresh the corresponding license and repeat browser checks
+for plots, the boundary viewer and desktop text layout.
+
 ## Other Dependencies
 
 Dependencies listed in [requirements.txt](requirements.txt), together with their

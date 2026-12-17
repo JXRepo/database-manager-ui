@@ -1,10 +1,69 @@
+import secrets
 from urllib.parse import urlencode
 
+from django.conf import settings
+from django.contrib.auth.views import redirect_to_login
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.deprecation import MiddlewareMixin
 
 from .models import AccountProfile
+from .object_hdf5 import ObjectStorageError
+
+
+class BrowserPrivacyMiddleware(MiddlewareMixin):
+    """Constrain executable content without blocking the same origin upload host"""
+
+    def process_request(self, request):
+        request.script_nonce = secrets.token_urlsafe(24)
+
+    def process_exception(self, request, exception):
+        """Keep storage errors out of attachments and API responses"""
+        if not isinstance(exception, ObjectStorageError):
+            return None
+        message = "Data temporarily unavailable. Please contact the platform team before uploading another copy."
+        if "application/json" in request.headers.get("Accept", ""):
+            return JsonResponse({"error": message}, status=503)
+        return HttpResponse(message, status=503, content_type="text/plain")
+
+    def process_response(self, request, response):
+        if response.get("Content-Type", "").startswith("text/html"):
+            ancestors = "'self'" if response.get("X-Frame-Options") == "SAMEORIGIN" else "'none'"
+            response.setdefault("Content-Security-Policy", (
+                "default-src 'self'; base-uri 'none'; object-src 'none'; "
+                f"frame-ancestors {ancestors}; script-src 'self' 'nonce-{request.script_nonce}'; "
+                "style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:"
+            ))
+            response.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        return response
+
+
+class UploadRequestLimitsMiddleware(MiddlewareMixin):
+    """Apply a request ceiling before CSRF checks can spool multipart attachments"""
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if request.method != "POST" or request.content_type != "multipart/form-data":
+            return None
+        route = request.resolver_match.view_name
+        maximum = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+        if route in {"upload_json", "upload_jobs"}:
+            if not request.user.is_authenticated:
+                return redirect_to_login(request.path)
+            # Keep multipart boundaries and CSRF fields outside the file allowance.
+            maximum = settings.PILOT_MAX_UPLOAD_REQUEST_BYTES + 1024 * 1024
+        try:
+            length = int(request.META.get("CONTENT_LENGTH") or 0)
+        except (ValueError, TypeError):
+            length = -1
+        if length < 0:
+            return HttpResponse("Invalid request size.", status=400)
+        if maximum is None or length <= maximum:
+            return None
+        error = "This submission is too large. Send fewer or smaller files."
+        if route == "upload_jobs" or request.headers.get("Accept") == "application/x-ndjson":
+            return JsonResponse({"error": error}, status=413)
+        return HttpResponse(error, status=413, content_type="text/plain")
 
 
 def requires_orcid_account_setup(user):
@@ -69,6 +128,7 @@ class ORCIDAccountSetupMiddleware(MiddlewareMixin):
             "orcid_setup_credentials",
             "validate_account_credentials",
             "home_logout",
+            "session_status",
             "logout",
             "admin:logout",
         }:

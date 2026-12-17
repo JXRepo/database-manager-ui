@@ -91,7 +91,7 @@
 
 {% block extra_js %}
 <script src="{% static 'assets/js/credential-validation.js' %}" defer></script>
-<script>
+<script nonce="{{ request.script_nonce }}">
   const setupModal = document.getElementById("orcidSetupModal");
 
   function focusSetupInput() {

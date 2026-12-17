@@ -7,36 +7,12 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
-from django.core.servers.basehttp import WSGIServer
 from django.test import override_settings
-from django.test.testcases import LiveServerThread, QuietWSGIRequestHandler
 from django.urls import reverse
 from django.utils import timezone
 
+from .browser_test_server import BrowserServerThread
 from .models import AccountProfile, JSONData
-
-
-class PlotLiveServerThread(LiveServerThread):
-    """
-    Serve browser checks using a single SQLite connection at a time
-    """
-
-    def _create_server(self, connections_override=None):
-        """
-        Avoid concurrent requests to the test database's shared connection
-
-        Parameters
-        ----------
-        connections_override : dict or None
-            Connections already installed by LiveServerThread.run.
-
-        Returns
-        -------
-        WSGIServer
-            Sequential server for the detail page checks.
-        """
-        return WSGIServer((self.host, self.port), QuietWSGIRequestHandler,
-                          allow_reuse_address=False)
 
 
 @override_settings(DEBUG=True, ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
@@ -45,7 +21,7 @@ class MechanicalPlotBrowserTests(StaticLiveServerTestCase):
     Check plot quadrants, labels and exports in desktop Chromium
     """
 
-    server_thread_class = PlotLiveServerThread
+    server_thread_class = BrowserServerThread
 
     def test_detail_plot_quadrants_and_existing_controls(self):
         """

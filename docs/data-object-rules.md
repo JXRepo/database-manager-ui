@@ -49,7 +49,9 @@
 - Keep one multipart submission and all batch prechecks, stream real file results in order after each atomic save, and retain ordinary form submission as a fallback; never simulate progress or retry automatically after a connection failure
 - Prevent duplicate submissions without disabling the file input; retain confirmed results after an interrupted response and mark unfinished files as unconfirmed
 - Check request file count, total bytes, and total object count before any saves; treat file size and content errors as local to that file, and retain a separate atomic identifier and quota recheck for each file
-- Upload allowances are 5 files, 100 MiB per file, 250 MiB combined, and 1,000 objects per submission; stored JSON quota is 5 GiB per user, with depth 100 and 20 submissions per hourly window unchanged
+- Allow up to 5 files and 1,000 objects per submission. Default to 24 MiB per file and 120 MiB combined on the Render pilot, 100 MiB per file and 250 MiB combined elsewhere. Count compact JSON against 5 GiB per user. Keep depth 100 and 20 submissions per hourly window. Read configured byte limits and any site quota from [deployment settings](deployment/public-pilot.md#upload-capacity)
+- Reject repeated JSON keys, invalid text, conflicting public and private sharing and invalid recipient names. Check named recipients again by account ID, current username and active state while saving. A renamed or deactivated account requires a fresh upload
+- Allow an additional 1 MiB for multipart overhead when checking the declared request length before Django parses uploads. Apply file and aggregate byte limits to the actual files as well
 - Release parsed JSON after each file's batch precheck and process one file at a time; application allowances do not guarantee the current hosting plan's capacity
 
 ## Access and exports
@@ -57,7 +59,9 @@
 - The owner can always view their own data
 - Public data can be viewed by other signed-in platform users; it is not anonymous access
 - Shared data can be viewed only by explicitly shared users
-- Only the owner can delete a data object
+- Only the owner can delete a data object or make a public object private. Require explicit confirmation for the latter and clear outstanding grants
+- Use the live permissions for notifications, searches, detail pages and exports. Removing access hides prior sharing notifications from recipients. A collection, notification or old link cannot restore access
+- Preserve the original `shared_with` metadata in JSON exports even if permissions have changed. Remind the owner to review it before distributing or uploading a copy. Do not expose recipient account email addresses in sharing controls
 - Search results and detail-page access rules must stay consistent
 - Never rely only on template-level hiding for security
 - Always enforce permissions in Django views
@@ -68,6 +72,7 @@
 
 ## Search, My Data and the activity feed
 
+- Search and My Data show 100 results per page by default. Keep filters during navigation, bound the page size to 1,000 and check selections on the server
 - Search pages are for searching and browsing
 - My Data pages are for managing the user's own uploaded data
 - My Data uses Access, Software, Phase, and Creator dropdowns sourced only from the current user's uploads; Creator refers to JSON metadata, not the uploader

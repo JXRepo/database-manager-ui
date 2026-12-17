@@ -6,9 +6,6 @@ const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 
 (async () => {
-  const library = process.env.CHARTJS_TEST_BUNDLE
-    ? readFileSync(process.env.CHARTJS_TEST_BUNDLE, 'utf8')
-    : await (await fetch('https://cdn.jsdelivr.net/npm/chart.js', {signal: AbortSignal.timeout(30000)})).text();
   const profile = mkdtempSync(join(tmpdir(), 'relationship-browser-'));
   const artifacts = process.env.RELATIONSHIP_ARTIFACT_DIR || join(tmpdir(), 'graph-workspace-qa');
   mkdirSync(artifacts, {recursive: true});
@@ -141,7 +138,6 @@ const {join} = require('node:path');
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls: ['https://*']});
-    await command('Page.addScriptToEvaluateOnNewDocument', {source: library});
     await command('Network.setCookie', {name: process.env.RELATIONSHIP_COOKIE_NAME,
       value: process.env.RELATIONSHIP_SESSION, url: process.env.RELATIONSHIP_BASE_URL, path: '/'});
     const cases = JSON.parse(process.env.RELATIONSHIP_CASES);

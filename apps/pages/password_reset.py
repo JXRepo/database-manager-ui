@@ -1,5 +1,6 @@
 import logging
 import unicodedata
+from datetime import timedelta
 from email.utils import parseaddr
 from urllib.parse import urlsplit
 
@@ -10,10 +11,13 @@ from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetVie
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.core.validators import validate_email
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.http import HttpResponseRedirect
 from django.template import loader
+from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
+from .models import AccountProfile, RecoveryDispatch, UploadWorkerInstance
 from .rate_limits import consume_rate_limit, get_client_identifier
 
 logger = logging.getLogger("django.contrib.auth")
@@ -64,6 +68,52 @@ def password_reset_email_available():
     }
 
 
+def recovery_email_digest(user):
+    """Bind confirmation to one saved address and account without copying the address"""
+    return salted_hmac("pages.recovery.email", f"{user.pk}:{user.email}", algorithm="sha256").hexdigest()
+
+
+def recovery_lookup(email):
+    """Match the destination without persisting submitted addresses or links"""
+    normalized = unicodedata.normalize("NFKC", email).casefold()
+    return salted_hmac("pages.recovery.destination", normalized, algorithm="sha256").hexdigest()
+
+
+def confirmation_fields(user=None):
+    """Update or clear the account proof and the independent dispatch index together"""
+    return {
+        "recovery_email_digest": recovery_email_digest(user) if user else "",
+        "recovery_lookup": recovery_lookup(user.email) if user else "",
+        "recovery_verified_at": timezone.now() if user else None,
+    }
+
+
+def _use_dispatch():
+    # Standalone local runserver has no worker. Hosted recovery always queues.
+    return not settings.DEBUG or bool(settings.UPLOAD_INSTANCE_ID)
+
+
+def _recovery_available():
+    if not password_reset_email_available():
+        return False
+    if not _use_dispatch():
+        return True
+    cutoff = timezone.now() - timedelta(seconds=settings.UPLOAD_WORKER_LEASE_SECONDS)
+    try:
+        return bool(settings.PASSWORD_RESET_BASE_URL) and UploadWorkerInstance.objects.filter(
+            heartbeat_at__gte=cutoff,
+        ).exists()
+    except DatabaseError:
+        return False
+
+
+def _can_recover(user):
+    """Check both delivery and redemption against the current recovery policy"""
+    if not user.email:
+        return False
+    return AccountProfile.objects.filter(user=user, recovery_email_digest=recovery_email_digest(user)).exists()
+
+
 class StyledPasswordResetForm(PasswordResetForm):
     """
     Collect the saved account email using the existing authentication styling
@@ -73,6 +123,9 @@ class StyledPasswordResetForm(PasswordResetForm):
         label="Email address", max_length=254,
         widget=forms.EmailInput(attrs={"class": "form-control", "autocomplete": "email"}),
     )
+
+    def get_users(self, email):
+        return (user for user in super().get_users(email) if _can_recover(user))
 
     def send_mail(self, subject_template_name, email_template_name, context,
                   from_email, to_email, html_email_template_name=None):
@@ -152,7 +205,7 @@ class PasswordRecoveryView(PasswordResetView):
             Form context with the current email delivery availability.
         """
         context = super().get_context_data(**kwargs)
-        context["email_available"] = password_reset_email_available()
+        context["email_available"] = _recovery_available()
         return context
 
     def post(self, request, *args, **kwargs):
@@ -174,7 +227,7 @@ class PasswordRecoveryView(PasswordResetView):
             Form errors, a temporary refusal or the normal request result.
         """
         form = self.get_form()
-        if not password_reset_email_available():
+        if not _recovery_available():
             return self.render_to_response(self.get_context_data(form=form), status=503)
         try:
             decision = consume_rate_limit("password_reset", get_client_identifier(request))
@@ -212,6 +265,15 @@ class PasswordRecoveryView(PasswordResetView):
             return self.render_to_response(self.get_context_data(form=form), status=503)
         if not decision.allowed:
             return HttpResponseRedirect(self.get_success_url())
+        if _use_dispatch():
+            # The web request performs the same write for every valid inbox.
+            # Only the worker can resolve an account or contact the provider.
+            try:
+                RecoveryDispatch.objects.create(destination=recovery_lookup(email))
+            except DatabaseError:
+                form.add_error(None, "Password reset is temporarily unavailable. Please try again later.")
+                return self.render_to_response(self.get_context_data(form=form), status=503)
+            return HttpResponseRedirect(self.get_success_url())
         self.extra_email_context = {"site_name": "Materials Simulation Data Platform"}
         if settings.PASSWORD_RESET_BASE_URL:
             origin = urlsplit(settings.PASSWORD_RESET_BASE_URL)
@@ -226,6 +288,11 @@ class PasswordRecoveryConfirmView(PasswordResetConfirmView):
 
     form_class = StyledSetPasswordForm
     template_name = "accounts/password_reset_confirm.html"
+
+    @transaction.atomic
+    def dispatch(self, request, *args, **kwargs):
+        """Keep token validation and password replacement in the same transaction"""
+        return super().dispatch(request, *args, **kwargs)
 
     def get_user(self, uidb64):
         """
@@ -242,6 +309,8 @@ class PasswordRecoveryConfirmView(PasswordResetConfirmView):
             Eligible account, or no account for the supplied reset link.
         """
         user = super().get_user(uidb64)
-        if user is not None and user.is_active and user.has_usable_password():
+        if user is not None and self.request.method == "POST":
+            user = type(user).objects.select_for_update().filter(pk=user.pk).first()
+        if user is not None and user.is_active and user.has_usable_password() and _can_recover(user):
             return user
         return None

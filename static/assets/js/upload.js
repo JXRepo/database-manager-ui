@@ -11,6 +11,9 @@ document.addEventListener('DOMContentLoaded', function() {
   const status = document.getElementById('uploadStatus');
   const results = document.getElementById('upload-results');
   const maxFiles = Number(form.dataset.maxFiles) || 5;
+  const maxFileBytes = Number(form.dataset.maxFileBytes) || Infinity;
+  const maxRequestBytes = Number(form.dataset.maxRequestBytes) || Infinity;
+  const sizeRejection = 'This submission is too large. Send fewer or smaller files.';
   const host = window.FairUploadHost;
   const usesJobs = !!(form.dataset.jobsUrl && host && typeof XMLHttpRequest === 'function' &&
     typeof fetch === 'function' && typeof window.crypto?.getRandomValues === 'function');
@@ -63,6 +66,29 @@ document.addEventListener('DOMContentLoaded', function() {
     status.textContent = '';
   }
 
+  function checkSelectionSize(files) {
+    let total = 0;
+    let oversized = 0;
+    files.forEach(function(file, index) {
+      total += file.size;
+      if (file.size > maxFileBytes) {
+        oversized += 1;
+        if (fileRows[index]) setFileState(index, 'rejected', 'Too large');
+      }
+    });
+    if (total > maxRequestBytes) {
+      showStatus(`Choose fewer or smaller files. The combined limit is ${form.dataset.requestLimit}.`);
+      return false;
+    }
+    if (oversized) {
+      const advice = oversized === files.length
+        ? 'Select smaller files or split the data into complete objects.'
+        : 'Smaller files can still be checked in this submission.';
+      showStatus(`Files marked Too large exceed the ${form.dataset.fileLimit} file limit. ${advice}`);
+    }
+    return oversized < files.length;
+  }
+
   function updateSelectedFiles(files) {
     selectionSubmitted = false;
     submitButton.disabled = false;
@@ -102,6 +128,7 @@ document.addEventListener('DOMContentLoaded', function() {
       placeholder.style.display = 'none';
       removeBtn.style.display = 'inline-flex';
       box.classList.add('active');
+      if (files[0] instanceof File) submitButton.disabled = !checkSelectionSize(files);
     } else {
       resetFileSelection();
     }
@@ -154,6 +181,8 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function displayReport(event) {
+    const usage = document.getElementById('uploadUsage');
+    if (usage && typeof event.usage === 'string') usage.textContent = event.usage || 'Unknown';
     const alert = document.createElement('div');
     const level = event.level === 'error' ? 'danger' : event.level;
     alert.className = `alert alert-${level} mb-3`;
@@ -300,6 +329,10 @@ document.addEventListener('DOMContentLoaded', function() {
         showRejected('The upload was not accepted. Reload this page and sign in again if needed.');
         return;
       }
+      if (response.status === 413) {
+        showRejected(sizeRejection);
+        return;
+      }
       if (response.status === 429) {
         showRejected('Too many upload attempts. Please wait before selecting files to try again.');
         return;
@@ -382,7 +415,7 @@ document.addEventListener('DOMContentLoaded', function() {
     setUploading(!finished);
     if (finished) {
       stopElapsed();
-      displayReport({level: job.level === 'info' ? 'warning' : job.level,
+      displayReport({usage: job.usage, level: job.level === 'info' ? 'warning' : job.level,
         summary: job.summary || 'Upload finished.', report_html: job.report_html || ''});
     } else {
       const saving = job.files.some(file => file.status === 'saving');
@@ -456,10 +489,11 @@ document.addEventListener('DOMContentLoaded', function() {
         host.accept(result.job);
         return;
       }
-      if ([400, 403, 409, 429].includes(request.status)) {
-        const message = result?.error || (request.status === 429
-          ? 'Too many upload attempts. Please wait before selecting files to try again.'
-          : 'The upload was not accepted. Reload this page and sign in again if needed.');
+      if ([400, 403, 409, 413, 429].includes(request.status)) {
+        let message = 'The upload was not accepted. Reload this page and sign in again if needed.';
+        if (request.status === 413) message = sizeRejection;
+        else if (result?.error) message = result.error;
+        else if (request.status === 429) message = 'Too many upload attempts. Please wait before selecting files to try again.';
         showRejected(message);
         stopElapsed();
         setUploading(false);
@@ -510,6 +544,11 @@ document.addEventListener('DOMContentLoaded', function() {
     if (input.files.length > maxFiles) {
       e.preventDefault();
       updateSelectedFiles(Array.from(input.files));
+      return;
+    }
+    if (!checkSelectionSize(Array.from(input.files))) {
+      e.preventDefault();
+      submitButton.disabled = true;
       return;
     }
     ignoreJobUpdates = false;

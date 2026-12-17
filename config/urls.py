@@ -17,7 +17,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
-from apps.pages.auth_views import rate_limited_admin_login
+from apps.pages.auth_views import rate_limited_admin_login, rate_limited_admin_password_change
 from apps.pages.password_reset import PasswordRecoveryConfirmView, PasswordRecoveryView
 
 urlpatterns = [
@@ -48,6 +48,6 @@ urlpatterns = [
         rate_limited_admin_login,
         name="pilot_admin_login",
     ),
-    path("", include('admin_datta.urls')),
+    path("admin/password_change/", admin.site.admin_view(rate_limited_admin_password_change)),
     path("admin/", admin.site.urls),
 ]

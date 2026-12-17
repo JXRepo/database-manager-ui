@@ -1,0 +1,32 @@
+{% extends "layouts/base-auth.html" %}
+{% block title %}Confirm your password{% endblock title %}
+{% block loader %}{% endblock loader %}
+
+{% block content %}
+<main class="auth-main">
+  <div class="auth-wrapper v1">
+    <div class="auth-form">
+      <div class="card mb-0">
+        <div class="card-body">
+          <h1 class="h4 mb-3">Confirm your password</h1>
+          <p class="text-break">Enter the current password for <strong>{{ request.user.username }}</strong>
+            to {% if disconnect %}disconnect{% else %}connect{% endif %} ORCID.</p>
+          <form method="post" action="{% if disconnect %}{% url 'orcid_disconnect' %}{% else %}{% url 'confirm_orcid_link' %}{% endif %}">
+            {% csrf_token %}
+            {% if disconnect %}<input type="hidden" name="orcid" value="{{ orcid }}">{% endif %}
+            <input type="hidden" name="username" value="{{ request.user.username }}" autocomplete="username">
+            <label for="current-password" class="form-label">Current password</label>
+            <input id="current-password" class="form-control" type="password" name="current_password"
+                   autocomplete="current-password" required>
+            {% if incorrect_password %}<p role="alert" class="mt-2 text-danger">Incorrect password. Try again.</p>{% endif %}
+            <div class="d-flex justify-content-end gap-2 mt-4">
+              <a href="{% url 'account_settings' %}" class="btn btn-outline-secondary">Cancel</a>
+              <button type="submit" class="btn btn-primary">{% if disconnect %}Disconnect ORCID{% else %}Continue{% endif %}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock content %}

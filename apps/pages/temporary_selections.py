@@ -42,6 +42,15 @@ def _session_digest(request):
     ).hexdigest()
 
 
+def rotate_selection_session(request):
+    """Keep the caller's selection under the new key while holding the owner lock"""
+    old_digest = _session_digest(request)
+    request.session.cycle_key()
+    TemporaryGraphSelection.objects.filter(owner=request.user, session_digest=old_digest).update(
+        session_digest=_session_digest(request),
+    )
+
+
 def _entry_ids(entry, user_id):
     """
     Check a stored or legacy entry before returning its member IDs
@@ -58,12 +67,12 @@ def _entry_ids(entry, user_id):
     list of int
         Validated member identifiers, before current record access is checked.
     """
-    from .research_collections import _parse_ids
+    from .research_collections import parse_object_ids
 
     if not isinstance(entry, dict) or entry.get("owner") != user_id:
         raise Http404("Selection not found.")
     try:
-        return _parse_ids([str(value) for value in entry.get("objects", [])])
+        return parse_object_ids([str(value) for value in entry.get("objects", [])])
     except (TypeError, ValueError):
         raise Http404("Selection not found.") from None
 

@@ -7,6 +7,7 @@
   .account-page-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.6fr);
+    align-items: start;
     gap: 18px;
   }
 
@@ -154,6 +155,9 @@
                 <div class="{% if field.name == 'website' or field.name == 'research_keywords' %}col-12{% else %}col-md-6{% endif %} form-group mb-3">
                   <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
                   {{ field }}
+                  {% if field.help_text %}
+                    <small id="{{ field.auto_id }}_helptext" class="form-text text-muted">{{ field.help_text }}</small>
+                  {% endif %}
                   {% for error in field.errors %}
                     <span class="d-block mt-1 text-danger">{{ error }}</span>
                   {% endfor %}
@@ -209,7 +213,42 @@
           <h5>Account</h5>
         </div>
         <div class="card-body">
-          <div class="account-summary">
+          <form method="post" action="{% url 'sign_out_others' %}">
+            {% csrf_token %}
+            <h6>Signed in elsewhere?</h6>
+            <p class="text-muted small mb-2">Keep this browser signed in and end access from other browsers and devices.</p>
+            <button type="submit" class="btn btn-outline-secondary w-100">Sign out other devices</button>
+          </form>
+          {% if request.user.email %}
+            <section class="border-top mt-3 pt-3" aria-labelledby="recovery-email-heading">
+              <h6 id="recovery-email-heading">Recovery email</h6>
+              {% if recovery.verified %}
+                <p class="text-success mb-0">Recovery email verified</p>
+              {% else %}
+                <p class="small text-muted mb-2">Verify your saved address to enable email password recovery.</p>
+                {% if recovery.pending %}
+                  <form method="post" action="{% url 'verify_recovery_email' %}" class="mb-2">
+                    {% csrf_token %}
+                    <label class="form-label" for="recovery-code">Latest email code</label>
+                    <input type="text" class="form-control mb-2" id="recovery-code" name="code"
+                           inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" required>
+                    <button class="btn btn-primary w-100" type="submit" name="action" value="confirm">Verify email</button>
+                  </form>
+                {% endif %}
+                {% if recovery.available %}
+                  <form method="post" action="{% url 'verify_recovery_email' %}">
+                    {% csrf_token %}
+                    <button class="btn btn-outline-secondary w-100" type="submit" name="action" value="send">
+                      {% if recovery.pending %}Send a new code{% else %}Send verification code{% endif %}
+                    </button>
+                  </form>
+                {% else %}
+                  <p class="small text-muted mb-0">Email delivery is temporarily unavailable.</p>
+                {% endif %}
+              {% endif %}
+            </section>
+          {% endif %}
+          <div class="account-summary mt-3">
             <div class="account-summary-row">
               <span class="account-summary-label">Username</span>
               <span class="account-summary-value">{{ request.user.username }}</span>
@@ -271,7 +310,7 @@
   </form>
 {% endif %}
 
-<script>
+<script nonce="{{ request.script_nonce }}">
   document.addEventListener("DOMContentLoaded", function () {
     if (window.feather) {
       feather.replace();

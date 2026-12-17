@@ -2,15 +2,14 @@
 
 <!-- [Meta] -->
 <meta charset="utf-8">
+{% include 'includes/session-guard.html' %}
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=0, minimal-ui">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
-<meta name="description" content="Datta able is trending dashboard template made using Bootstrap 5 design framework and Django, a leading backend framework written in Python.">
-<meta name="keywords" content="datta able, django datta able, django theme UI, django admin theme">
-<meta name="author" content="App-Generator">
+<meta name="description" content="Manage, search and compare materials simulation data.">
 
 <!-- [Favicon] icon -->
 <link rel="icon" href="{% static "assets/images/favicon.svg" %}" type="image/x-icon"> <!-- [Font] Family -->
-<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link href="{% static 'vendor/open-sans/index.css' %}" rel="stylesheet">
 <!-- [Tabler Icons] https://tablericons.com -->
 <link rel="stylesheet" href="{% static "assets/fonts/tabler-icons.min.css" %}" >
 <!-- [Feather Icons] https://feathericons.com -->

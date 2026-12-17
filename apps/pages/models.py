@@ -1,5 +1,6 @@
 import uuid
 from copy import copy
+from datetime import timedelta
 
 from django.db import connections, models, router, transaction
 from django.contrib.auth.models import User
@@ -405,6 +406,14 @@ class RateLimitBucket(models.Model):
         )
 
 
+class RecoveryDispatch(models.Model):
+    """Keep only an opaque destination and receipt time until a worker claims it"""
+
+    MAX_AGE = timedelta(minutes=10)
+    destination = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 class UploadWorkerInstance(models.Model):
     """
     Identify one running web service and its upload worker
@@ -473,6 +482,14 @@ class AccountProfile(models.Model):
         Most recent disconnect time used to reject older linking callbacks.
     getting_started_dismissed_at : datetime or None
         Time when the user finished or skipped the optional introduction.
+    session_revision : int
+        Login revision accepted for the account after remote sign out.
+    recovery_email_digest : str
+        Keyed proof that the current address was confirmed by this account.
+    recovery_lookup : str
+        Keyed inbox lookup for background password recovery.
+    recovery_verified_at : datetime or None
+        Earliest recovery request that can use this confirmation.
     """
 
     user = models.OneToOneField(
@@ -481,6 +498,10 @@ class AccountProfile(models.Model):
         related_name="profile",
     )
     display_name = models.CharField(max_length=255, blank=True)
+    session_revision = models.PositiveBigIntegerField(default=0, db_default=0, editable=False)
+    recovery_email_digest = models.CharField(max_length=64, blank=True, db_default="", default="", editable=False)
+    recovery_lookup = models.CharField(max_length=64, db_index=True, blank=True, db_default="", default="", editable=False)
+    recovery_verified_at = models.DateTimeField(null=True, editable=False)
     institution = models.CharField(max_length=255, blank=True)
     department = models.CharField(max_length=255, blank=True)
     position = models.CharField(max_length=255, blank=True)
@@ -568,6 +589,14 @@ class DataNotification(models.Model):
 
     class Meta:
         ordering = ("is_read", "-created_at")
+
+    @classmethod
+    def for_recipient(cls, user):
+        """Only show a share while its recipient still has the matching grant"""
+        return cls.objects.filter(
+            recipient=user, notification_type=cls.TYPE_SHARED_DATA,
+            data_object__access_type="c", data_object__shared_users=user,
+        ).exclude(data_object__owner=user)
 
     @property
     def display_title(self):

@@ -550,6 +550,40 @@ def _preset_field_values(data, field, depth=0, in_mechanical=False, temperature_
         )
 
 
+def _basic_values(value, key=""):
+    """Read meaningful text recursively, skipping paths and raw numeric samples"""
+    name = str(key).strip().casefold()
+    if name in {"$schema", "input_path", "results_path"} or value is None:
+        return
+    identifier = name == "identifier" or name.endswith("_id")
+    if isinstance(value, dict):
+        for child_key, child in value.items():
+            yield from _basic_values(child, child_key)
+    elif isinstance(value, list):
+        if not all(type(item) in (int, float) for item in value):
+            for item in value:
+                yield from _basic_values(item, key)
+    elif type(value) in (int, float):
+        if identifier:
+            yield str(value)
+    else:
+        text = str(value).strip()
+        if text and (identifier or not text.replace(".", "", 1).replace("-", "", 1).isdigit()):
+            yield text
+
+
+def basic_search_content(data, *, limit=None):
+    """Build the same search text on write and fallback, never keeping a partial index"""
+    values = []
+    size = 0
+    for value in _basic_values(data):
+        size += len(value) + 1
+        if limit is not None and size > limit:
+            return None
+        values.append(value)
+    return " ".join(values)
+
+
 def matches_whole_words(values, terms):
     """
     Require every complete search term among the supplied text values

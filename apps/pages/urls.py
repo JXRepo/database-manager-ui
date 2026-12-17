@@ -2,7 +2,9 @@ from django.urls import path
 from django.urls import reverse_lazy
 from django.contrib.auth import views as auth_views
 from . import views
-from .auth_views import HomeLogoutView, RateLimitedLoginView
+from .auth_views import HomeLogoutView, RateLimitedLoginView, RateLimitedPasswordChangeView, confirm_orcid_link
+from .session_policy import session_status, sign_out_others
+from .recovery_email import verify_recovery_email
 from .credential_validation import validate_account_credentials
 from .getting_started import getting_started_view
 from .graph import graph_view, graph_vocabulary
@@ -14,8 +16,8 @@ from . import study_comparison_views
 from . import study_curves
 from . import study_analyses
 from . import study_navigation
-from .views import account_settings_view, register_view
-from .forms import StyledPasswordChangeForm
+from .views import account_settings_view
+from .registration import register_view
 from .views import upload_json_view
 from .upload_jobs import upload_jobs_view, upload_job_view
 from .views import (
@@ -40,10 +42,10 @@ from .views import (
 
 urlpatterns = [
     path("", views.index, name="index"),
+    path("data-and-privacy/", views.data_privacy_view, name="data_privacy"),
     path("healthz/", views.healthz_view, name="healthz"),
     path("getting-started/", getting_started_view, name="getting_started"),
-    path("accounts/login/", RateLimitedLoginView.as_view()),
-    path("accounts/register/", register_view),
+    path("accounts/logout/", HomeLogoutView.as_view(next_page=reverse_lazy("index")), name="logout"),
     path(
         "accounts/validate-credentials/",
         validate_account_credentials,
@@ -61,25 +63,29 @@ urlpatterns = [
         name="home_logout",
     ),
     path("register/", register_view, name="register"),
+    path("accounts/login/", RateLimitedLoginView.as_view(), name="login"),
+    path("accounts/register/", register_view, name="register"),
     path("settings/", account_settings_view, name="account_settings"),
+    path("settings/sign-out-others/", sign_out_others, name="sign_out_others"),
+    path("session/status/", session_status, name="session_status"),
+    path("settings/recovery-email/", verify_recovery_email, name="verify_recovery_email"),
     path("settings/orcid/connect/", views.orcid_connect_view, name="orcid_connect"),
+    path("settings/orcid/confirm/", confirm_orcid_link, name="confirm_orcid_link"),
     path("settings/orcid/disconnect/", views.orcid_disconnect_view, name="orcid_disconnect"),
     path("settings/orcid/setup/", views.orcid_setup_credentials_view, name="orcid_setup_credentials"),
     path("settings/orcid/callback/", views.orcid_callback_view, name="orcid_callback"),
-    path(
-        "password/change/",
-        auth_views.PasswordChangeView.as_view(
-            form_class=StyledPasswordChangeForm,
-            template_name="accounts/password_change.html",
-            success_url=reverse_lazy("password_change_done"),
-        ),
-        name="password_change",
-    ),
+    path("password/change/", RateLimitedPasswordChangeView.as_view(), name="password_change"),
+    path("accounts/password-change/", RateLimitedPasswordChangeView.as_view(), name="password_change"),
     path(
         "password/change/done/",
         auth_views.PasswordChangeDoneView.as_view(
             template_name="accounts/password_change_done.html",
         ),
+        name="password_change_done",
+    ),
+    path(
+        "accounts/password-change-done/",
+        auth_views.PasswordChangeDoneView.as_view(template_name="accounts/password_change_done.html"),
         name="password_change_done",
     ),
     path("upload/", upload_json_view, name="upload_json"),

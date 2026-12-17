@@ -15,13 +15,7 @@ def shared_data_notifications(request):
         }
 
     notification_queryset = (
-        DataNotification.objects
-        .filter(
-            recipient=user,
-            notification_type=DataNotification.TYPE_SHARED_DATA,
-            data_object__access_type="c",
-        )
-        .exclude(data_object__owner=user)
+        DataNotification.for_recipient(user)
         .select_related("actor", "data_object", "data_object__owner")
         .order_by("is_read", "-created_at")
     )

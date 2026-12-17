@@ -12,6 +12,7 @@ from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.pages.browser_test_server import BrowserServerThread
 from apps.pages.models import AccountProfile, JSONData
 from apps.pages.upload_test_data import valid_upload_object
 
@@ -23,6 +24,8 @@ class ChartsBrowserTests(StaticLiveServerTestCase):
     """
     Exercise real Charts navigation and desktop layout against isolated SQLite
     """
+
+    server_thread_class = BrowserServerThread
 
     def test_desktop_statistics_navigation_and_progressive_enhancement(self):
         """

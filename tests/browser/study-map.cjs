@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const {once} = require('node:events');
-const {mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync} = require('node:fs');
+const {mkdtempSync, mkdirSync, writeFileSync, rmSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 
@@ -156,9 +156,6 @@ const {join} = require('node:path');
     await command('Runtime.enable');
     await command('Network.enable');
     await command('Network.setBlockedURLs', {urls:['https://*']});
-    if (process.env.CHARTJS_TEST_BUNDLE) {
-      await command('Page.addScriptToEvaluateOnNewDocument', {source:readFileSync(process.env.CHARTJS_TEST_BUNDLE,'utf8')});
-    }
     await command('Network.setCookie', {name:process.env.STUDY_COOKIE_NAME,value:process.env.STUDY_SESSION,url:base,path:'/'});
     await command('Emulation.setDeviceMetricsOverride', {width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     await navigate(cases.preparing + '?panel=map');

@@ -24,6 +24,13 @@ class UploadLimitsDisplayTests(SimpleTestCase):
         html = render_to_string("pages/upload.html", {"form": JSONUploadForm()})
         return " ".join(unescape(strip_tags(html)).split())
 
+    @override_settings(PILOT_MAX_UPLOAD_FILE_BYTES=3072, PILOT_MAX_UPLOAD_REQUEST_BYTES=6144)
+    def test_picker_checks_match_the_server_limits(self):
+        html = render_to_string("pages/upload.html", {"form": JSONUploadForm()})
+        for name, value in (("max-file-bytes", "3072"), ("max-request-bytes", "6144"),
+                            ("file-limit", "3 KiB"), ("request-limit", "6 KiB")):
+            self.assertIn(f'data-{name}="{value}"', html)
+
     def test_limits_follow_settings_changes_after_an_earlier_render(self):
         """
         Changed allowances replace the displayed values on the next render

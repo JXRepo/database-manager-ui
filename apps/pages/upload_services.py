@@ -3,16 +3,18 @@ import json
 import math
 from contextlib import closing
 from dataclasses import dataclass
+from itertools import batched
 from typing import Sequence
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Sum
+from django.db.models.fields.json import KT
 
 from apps.dyn_api.helpers import REQUIRED_TOP_LEVEL_FIELDS
-from apps.dyn_api.metadata_compat import field_value, identifier_lookup
+from apps.dyn_api.metadata_compat import field_value, identifier_lookup, matched_field_name, metadata_view
 
 from .models import DataNotification, JSONData
 from .notifications import build_shared_data_notification_message
@@ -66,6 +68,31 @@ class PreparedJSONData:
     access_type: str
     shared_users: tuple[User, ...]
     size_bytes: int
+
+
+def sharing_entries(data, *, conflicts=None):
+    """Read visibility from the same metadata view for uploads and local preparation"""
+    sharing = {key: value for key, value in data.items() if matched_field_name(key) == "shared_with"}
+    entries = metadata_view(sharing, conflicts=conflicts).get("shared_with", [])
+    if isinstance(entries, dict):
+        entries = [entries]
+    elif not isinstance(entries, list):
+        entries = []
+    permissions = {
+        str(entry.get("access_type", "c")).strip().casefold()
+        for entry in entries if isinstance(entry, dict)
+    }
+    return entries, permissions
+
+
+def unique_json_object(pairs):
+    """Reject duplicate members before a later value can replace an earlier one"""
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise UploadResourceLimitError(
+            "A JSON object contains repeated keys.", category="duplicate_key",
+        )
+    return data
 
 
 def _remove_empty_entries(data):
@@ -126,25 +153,17 @@ def generate_data_identifier(data: dict) -> str:
     return hashlib.md5(hash_string.encode()).hexdigest()[:8]
 
 
-def identifier_query(identifier):
-    """
-    Match an identifier regardless of its original metadata field spelling
-
-    Parameters
-    ----------
-    identifier : str
-        Exact identifier value, without case folding.
-
-    Returns
-    -------
-    Q
-        Indexed lookup with a fallback for older canonical records.
-    """
-    query = Q(data__identifier=identifier)
-    digest = identifier_lookup(identifier)
-    if digest:
-        query |= Q(identifier_lookup=digest)
-    return query
+def existing_identifiers(identifiers):
+    """Match exact identifiers in batches without reading any HDF5 objects"""
+    matches = set()
+    for values in batched(identifiers, 400):
+        keys = {identifier_lookup(value): value for value in values}
+        indexed = JSONData.objects.filter(identifier_lookup__in=keys)
+        matches.update(keys[key] for key in indexed.values_list("identifier_lookup", flat=True))
+        # Rows created before the lookup column have canonical JSON identifiers.
+        legacy = JSONData.objects.filter(identifier_lookup="").annotate(label=KT("data__identifier"))
+        matches.update(legacy.filter(data__identifier__in=values).values_list("label", flat=True))
+    return matches
 
 
 def canonical_json_size(value: object) -> int:
@@ -226,6 +245,12 @@ def validate_json_depth(value: object, *, initial_depth: int = 0) -> None:
             pending.pop()
             continue
 
+        if (isinstance(current, str) and "\x00" in current) or (
+            isinstance(current, dict) and any("\x00" in key for key in current)
+        ):
+            raise UploadResourceLimitError(
+                "JSON text cannot contain a null character.", category="invalid_unicode",
+            )
         if isinstance(current, float) and not math.isfinite(current):
             raise UploadResourceLimitError(
                 "Uploaded JSON cannot contain nonfinite numeric values.",
@@ -341,6 +366,21 @@ def iter_save_prepared_json_data(owner, objects):
         else:
             locked_owner = User.objects.select_for_update().get(pk=owner.pk)
 
+        if not locked_owner.is_active:
+            raise UploadResourceLimitError("The uploading account is unavailable.")
+
+        recipients = {user.pk: user.username for item in objects for user in item.shared_users}
+        if recipients:
+            current = dict(
+                User.objects.select_for_update().filter(pk__in=recipients, is_active=True)
+                .order_by("pk").values_list("pk", "username")
+            )
+            if current != recipients or locked_owner.pk in current:
+                raise UploadResourceLimitError(
+                    "A sharing account changed during upload. Check the usernames and try again.",
+                    category="unknown_share_user",
+                )
+
         conflicts = []
         seen_identifiers = set()
         for prepared in objects:
@@ -348,13 +388,9 @@ def iter_save_prepared_json_data(owner, objects):
 
             if identifier in seen_identifiers:
                 conflicts.append(identifier)
-            elif JSONData.objects.filter(
-                identifier_query(identifier)
-            ).exists():
-                conflicts.append(identifier)
-
             seen_identifiers.add(identifier)
 
+        conflicts.extend(existing_identifiers(seen_identifiers))
         if conflicts:
             raise UploadIdentifierConflict(conflicts)
 
@@ -370,6 +406,12 @@ def iter_save_prepared_json_data(owner, objects):
             raise UploadQuotaExceeded(
                 "Upload quota exceeded. Delete existing data before uploading more."
             )
+
+        if settings.UPLOAD_SITE_QUOTA_BYTES is not None:
+            # The global upload lock also serializes this optional pilot budget.
+            site_usage = JSONData.objects.aggregate(total=Sum("size_bytes"))["total"] or 0
+            if site_usage + incoming_size > settings.UPLOAD_SITE_QUOTA_BYTES:
+                raise UploadQuotaExceeded("This file exceeds the site storage limit. Contact the platform team.")
 
         saved_objects = []
 

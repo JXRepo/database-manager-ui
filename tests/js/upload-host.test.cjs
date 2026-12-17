@@ -81,6 +81,11 @@ describe('uploads across ordinary page navigation', {skip: !existsSync(chromium)
           request.on('data', chunk => { receivedBytes += chunk.length; body += chunk.toString(); });
           request.on('end', () => {
             setTimeout(() => {
+              if (postMode === 'too-large') {
+                response.writeHead(413, {'Content-Type': 'text/html'});
+                response.end('<h1>Proxy response</h1>');
+                return;
+              }
               if (postMode === 'disconnect-old') {
                 response.writeHead(202);
                 response.write('{"job":');
@@ -298,6 +303,23 @@ describe('uploads across ordinary page navigation', {skip: !existsSync(chromium)
       assert.equal(postCount, 1);
     });
   }
+
+  test('a size rejection from the server ends the transfer without reporting an uncertain outcome', async t => {
+    job = null; postMode = 'too-large'; postCount = 0;
+    t.after(() => { postMode = 'accepted'; });
+    const evaluate = await page(t);
+    await evaluate(`(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(['{}'], 'sample.json'));
+      const input = document.getElementById('file-input');
+      input.files = files.files; input.dispatchEvent(new Event('change'));
+      uploadButton.click();
+    })()`);
+    await waitFor(evaluate, 'uploadForm.getAttribute("aria-busy") === "false"');
+    assert.match(await evaluate('uploadStatus.textContent'), /too large/);
+    assert.equal(await evaluate('document.querySelector(".selected-file-status").textContent'), 'Not uploaded');
+    assert.equal(postCount, 1);
+  });
 
   test('expired authentication clears the old task and returns through the upload page', async t => {
     job = snapshot();

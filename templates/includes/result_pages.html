@@ -1,0 +1,23 @@
+{% if result_count > default_page_size %}
+  <nav aria-label="Result pages" class="d-flex flex-wrap gap-2 align-items-center my-3 small">
+    {% if result_page.has_previous %}
+      {% if result_page.previous_page_number > 1 %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% querystring page=1 %}">First</a>
+      {% endif %}
+      <a class="btn btn-sm btn-outline-secondary" rel="prev" href="{% querystring page=result_page.previous_page_number %}">Previous</a>
+    {% endif %}
+    <span>Page {{ result_page.number }} of {{ result_page.paginator.num_pages }}</span>
+    {% if result_page.has_next %}
+      <a class="btn btn-sm btn-outline-secondary" rel="next" href="{% querystring page=result_page.next_page_number %}">Next</a>
+      {% if result_page.next_page_number < result_page.paginator.num_pages %}
+        <a class="btn btn-sm btn-outline-secondary" href="{% querystring page=result_page.paginator.num_pages %}">Last</a>
+      {% endif %}
+    {% endif %}
+    {% if result_page.paginator.per_page == default_page_size %}
+      <a class="ms-2" href="{% querystring page=1 per_page=bulk_page_size %}">Show up to {{ bulk_page_size }} per page</a>
+    {% else %}
+      <a class="ms-2" href="{% querystring page=1 per_page=None %}">Show {{ default_page_size }} per page</a>
+    {% endif %}
+    {% if result_page.has_other_pages %}<span class="text-muted">Selections apply to this page only.</span>{% endif %}
+  </nav>
+{% endif %}

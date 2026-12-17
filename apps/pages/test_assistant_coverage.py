@@ -130,7 +130,8 @@ class AssistantCoverageTests(TestCase):
         self.assertIn("1 hour", recovery)
         self.assertIn("temporarily unavailable", recovery)
         visibility = self.ask("Can I change public or private access after upload?")["answer"]
-        self.assertIn("no public/private switch", visibility)
+        self.assertIn("Make private", visibility)
+        self.assertIn("downloaded", visibility)
         edit = self.ask("Can I edit an uploaded object?")["answer"]
         self.assertIn("no editor", edit)
         history = self.ask("What does Sharing History show?")["answer"]

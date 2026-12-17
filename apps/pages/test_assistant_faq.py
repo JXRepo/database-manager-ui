@@ -74,6 +74,18 @@ class AssistantFAQTests(TestCase):
                     self.assertIsNotNone(answer.get("topic"), question)
                     self.assertTrue(answer["answer"], question)
 
+    def test_account_guidance_describes_revocation_and_identity_checks(self):
+        for question, text in (
+            ("How do Remember me and sign-out work?", "Sign out other devices"),
+            ("Where can I update my account details?", "current password"),
+            ("How do I connect ORCID to my existing account?", "current password"),
+            ("What happens if I disconnect ORCID?", "current password"),
+            ("What are notifications for?", "disappears"),
+            ("How should I write shared_with?", "both"),
+        ):
+            with self.subTest(question=question):
+                self.assertIn(text, self.ask(question)["answer"])
+
     def test_typing_matches_specific_questions_in_english_and_chinese(self):
         """
         Recognize supported wording without sending every request to its page
@@ -108,6 +120,14 @@ class AssistantFAQTests(TestCase):
         ambiguous = self.ask("delete and download")
         self.assertIn("How do I delete my data?", ambiguous["suggestions"])
         self.assertIn("How do I download data?", ambiguous["suggestions"])
+
+    def test_registration_and_recovery_require_inbox_confirmation(self):
+        registration = self.ask("What do I need to register an account?")["answer"]
+        for detail in ("Verify your email", "10 minutes", "ORCID", "same browser"):
+            self.assertIn(detail, registration)
+        self.assertNotIn("optional", registration)
+        recovery = self.ask("How do I recover a forgotten password?")["answer"]
+        self.assertIn("verified", recovery)
 
     def test_upload_guidance_matches_file_atomicity_and_generated_identifiers(self):
         """

@@ -286,7 +286,7 @@
   </div>
 </div>
 
-<script>
+<script nonce="{{ request.script_nonce }}">
 document.addEventListener("DOMContentLoaded", function () {
   function getCookie(name) {
     const cookies = document.cookie ? document.cookie.split(";") : [];

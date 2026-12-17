@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import AccountProfile, JSONData, ResearchCollection
-from .test_plot_browser import PlotLiveServerThread
+from .browser_test_server import BrowserServerThread
 
 
 @override_settings(DEBUG=True, ALLOWED_HOSTS=["localhost", "127.0.0.1", "testserver"])
@@ -26,7 +26,7 @@ class StudyDiscoveryBrowserTests(StaticLiveServerTestCase):
     Follow candidates into source-preserving recorded curve comparison
     """
 
-    server_thread_class = PlotLiveServerThread
+    server_thread_class = BrowserServerThread
 
     def test_candidates_curves_and_native_navigation(self):
         """

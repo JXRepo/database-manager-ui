@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .models import AccountProfile, JSONData
-from .test_plot_browser import PlotLiveServerThread
+from .browser_test_server import BrowserServerThread
 from .upload_test_data import valid_upload_object
 
 
@@ -23,7 +23,7 @@ class RelationshipBrowserTests(StaticLiveServerTestCase):
     Exercise relationship navigation and long content in desktop Chromium
     """
 
-    server_thread_class = PlotLiveServerThread
+    server_thread_class = BrowserServerThread
 
     def test_relationship_graph_interaction_and_native_fallback(self):
         """

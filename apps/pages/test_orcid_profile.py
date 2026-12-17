@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .models import AccountProfile
+from .registration_test_helpers import TEST_EMAIL
 from .test_orcid_auth import ORCIDCallbackTestMixin
 
 
@@ -373,12 +374,13 @@ class ORCIDProfileTests(ORCIDCallbackTestMixin, TestCase):
         """
         Add details to the new identity without taking over a matching account
         """
-        other = User.objects.create_user("other", email=self.email, password="pass")
+        other = User.objects.create_user("other", email=TEST_EMAIL, password="pass")
         response = self._complete_login()
         profile = AccountProfile.objects.select_related("user").get(
             authenticated_orcid=self.primary_orcid
         )
-        self.assertEqual(profile.user.email, self.email)
+        self.assertEqual(profile.user.email, TEST_EMAIL)
+        self.assertNotEqual(profile.user.email, self.email)
         self.assertEqual(profile.institution, "Materials Institute")
         self.assertNotEqual(profile.user_id, other.pk)
         self.assertEqual(int(self.client.session["_auth_user_id"]), profile.user_id)
@@ -632,6 +634,7 @@ class ORCIDProfileTests(ORCIDCallbackTestMixin, TestCase):
         self.client.post(reverse("account_settings"), {
             "username": "researcher",
             "email": "chosen@example.com",
+            "current_password": "pass",
             "institution": "Chosen Institute",
         })
         self.client.logout()

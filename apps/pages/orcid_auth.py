@@ -17,8 +17,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from .middleware import requires_orcid_account_setup
 from .models import AccountProfile
-from .orcid_profile import fill_missing_orcid_profile
-from .session_policy import apply_login_session_policy
+from .orcid_profile import fill_missing_orcid_profile, initial_orcid_profile
+from .password_reset import confirmation_fields
+from .session_policy import REGISTRATION_KEY, apply_login_session_policy
 
 
 ORCID_TRANSACTION_SESSION_KEY = "orcid_oauth_transaction"
@@ -289,21 +290,18 @@ def complete_orcid_login(request, orcid, next_url, remember_me=False, access_tok
             )
             return redirect(settings.LOGIN_URL)
 
-        try:
-            user = _create_orcid_user(orcid)
-        except IntegrityError:
-            identity_profile = (
-                AccountProfile.objects.select_related("user")
-                .filter(authenticated_orcid=orcid)
-                .first()
-            )
-            if identity_profile is None or not identity_profile.user.is_active:
-                messages.error(
-                    request,
-                    "ORCID sign in could not be completed. Please try again.",
-                )
-                return redirect(settings.LOGIN_URL)
-            user = identity_profile.user
+        # A provider identity alone cannot register an account. Discard its
+        # token during this callback and keep only bounded public profile fields.
+        request.session.cycle_key()
+        request.session[REGISTRATION_KEY] = {
+            "orcid": orcid,
+            "profile": initial_orcid_profile(orcid, access_token),
+            "next": next_url,
+            "remember": remember_me,
+            "expires": timezone.now().timestamp() + 600,
+        }
+        request.session.set_expiry(600)
+        return redirect("register")
 
     with transaction.atomic():
         current_user = User.objects.select_for_update().filter(pk=user.pk).first()
@@ -433,7 +431,28 @@ def complete_orcid_link(request, orcid_transaction, orcid, access_token=None) ->
     return redirect("account_settings")
 
 
-def _create_orcid_user(orcid) -> User:
+def register_verified_orcid(request, pending):
+    """Create the verified identity once and require local credentials before use"""
+    orcid = pending["orcid"]
+    if AccountProfile.objects.filter(orcid=orcid).exists():
+        messages.error(request, "Please sign in locally and use Connect ORCID in account settings.")
+        request.session.pop(REGISTRATION_KEY, None)
+        return redirect(settings.LOGIN_URL)
+    try:
+        user = _create_orcid_user(orcid, pending["email"], pending["profile"])
+    except IntegrityError:
+        # Another callback may have claimed this identity during verification.
+        # A fresh login must resolve the now current account.
+        request.session.pop(REGISTRATION_KEY, None)
+        messages.error(request, "ORCID sign in could not be completed. Please sign in again.")
+        return redirect(settings.LOGIN_URL)
+    login(request, user)
+    apply_login_session_policy(request, remember_me=pending["remember"])
+    target = _sanitize_next_url(request, pending["next"])
+    return redirect(f"{reverse('orcid_setup_credentials')}?{urlencode({'next': target})}")
+
+
+def _create_orcid_user(orcid, email, profile) -> User:
     """
     Atomically create one ordinary account for a verified identity
 
@@ -441,6 +460,10 @@ def _create_orcid_user(orcid) -> User:
     ----------
     orcid : str
         Canonical verified ORCID identity.
+    email : str
+        Address confirmed during this registration.
+    profile : dict
+        Public details selected during the callback.
 
     Returns
     -------
@@ -466,7 +489,7 @@ def _create_orcid_user(orcid) -> User:
             username=username,
             first_name="",
             last_name="",
-            email="",
+            email=email,
             is_active=True,
             is_staff=False,
             is_superuser=False,
@@ -477,6 +500,8 @@ def _create_orcid_user(orcid) -> User:
             user=user,
             authenticated_orcid=orcid,
             orcid_authenticated_at=timezone.now(),
+            **confirmation_fields(user),
+            **profile,
         )
 
     return user

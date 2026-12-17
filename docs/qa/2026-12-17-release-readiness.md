@@ -1,0 +1,189 @@
+# Public release review, 17 December 2026
+
+## Release decision
+
+Keep the service in pilot use with sample data until the target infrastructure
+passes the [operator checklist](../deployment/public-pilot.md#readiness-and-restore-checks).
+This review used local databases, synthetic accounts, test inboxes and
+representative MiMeDat objects. It made no changes to hosted research records.
+A healthy public page alone cannot establish that a private upload, a delivered
+email or an institutional backup works.
+
+| Before opening access | Evidence to collect |
+| --- | --- |
+| Registration and recovery | Approved sender and inbox, a real code, successful account creation, reset link delivery, invalidation of the old link and old sessions |
+| ORCID | Registered callback on the actual HTTPS origin. Confirm sign in, new account verification, linking and disconnection with approved test identities |
+| Legacy public records | Run `check_public_sharing` privately. Resolve flagged entries with their owners before allowing new readers |
+| Private data | Named operators, institutional approval for the hosting and data classes, published contact and retention terms, access to logs and backups restricted by role |
+| Storage | Actual PostgreSQL volume and CA file, site quota, alarms, capacity for indexes, WAL and backups, representative concurrent traffic and a timed independent restore |
+| Deployment | Match the deployed Git revision, review `check --deploy` and complete the [hosted workflow](../deployment/public-pilot.md#hosted-workflow) |
+
+## What changed
+
+### Accounts
+
+1. New registrations require a code in the original browser before account
+   creation. This includes unlinked ORCID identities. No new account or
+   saved password awaits verification. Username previews require the same
+   verified registration. Sending, confirmation and account creation have
+   independent limits.
+2. Existing accounts keep their sign in. Account Settings can confirm a saved
+   address. Changing a username or address requires the current password.
+   Changing an address clears its verification. Password reset checks the
+   current proof when sending and again on redemption.
+3. Hosted password recovery queues a keyed destination digest and timestamp.
+   The web request performs the same queue write for eligible and unknown
+   addresses. A worker resolves recipients and rechecks account state.
+   This removes the inline email delay described by
+   [Django's password reset documentation](https://docs.djangoproject.com/en/5.2/topics/auth/default/#django.contrib.auth.views.PasswordResetView).
+   Provider interruption after a claim can require a new request.
+4. Ordinary browsers may coexist so a second login does not interrupt work
+   on a lab computer. Tabs in one profile normally share a session.
+   **Sign out other devices** revokes other sessions on their next server
+   request. A visible page checks on focus and every two minutes with
+   JavaScript. Activity in another tab can trigger an earlier check.
+   Revocation cannot recall earlier downloads or erase an offline screen.
+   This follows the concurrent login design choice in
+   [OWASP session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html#simultaneous-session-logons).
+5. Staff sessions are limited to eight hours or browser close. Account
+   administration is restricted to superusers. Generic admin forms no longer
+   expose research records, tokens or session controls. Account deletion
+   cannot cascade through a user's uploads and research collections.
+
+### Visibility and storage
+
+* Mixed `all` and `c` once allowed a public result. New uploads reject the
+  affected file. They also reject duplicate keys, invalid text and ambiguous or
+  inactive recipients. A transactional recheck covers account identity,
+  identifiers, user quota and any configured site quota. Other valid files can
+  still commit after the batch passes its global checks.
+* Access is checked on the server for research views and exports. Revoking a
+  share removes that recipient's notification from the visible list and unread
+  count. Account emails are omitted from sharing controls. Owners can withdraw
+  public access and clear old grants with **Make private**. JSON exports retain
+  original sharing metadata. Inspect it before redistributing the file.
+* Authenticated pages and downloads disable HTTP cache storage. Local script
+  and font assets avoid requests to third parties from research pages.
+  Application scripts use a per response content security policy. Production
+  request logs omit raw paths, posted values and database diagnostics.
+  Check proxy logs and provider retention separately.
+* Search and My Data show 100 objects by default, with a choice of 1,000.
+  Short metadata projections avoid decoding curves during ordinary listing.
+  Complex filters can still scan accessible records. Bulk JSON exports stream
+  records. Downloads already in progress cannot be recalled.
+* Quota usage counts compact JSON. HDF5 stores the complete object separately
+  from small lookup fields. The uploaded file is temporary. Background reports
+  can retain names and validation details for seven days. The worker also
+  clears stale account recovery requests, expired sessions and limiter entries.
+* A failed decode on a direct object page or download returns a generic 503
+  to an authorized reader. A reader without permission still receives 404.
+  A failure after a streamed response starts can interrupt that download.
+  Use the storage check on a restricted host before reopening access.
+
+## Measurements
+
+Three local input sets were split at complete object boundaries with a 24 MiB
+target. Each set used a separate fresh PostgreSQL 16.2 test database on the
+same Windows workstation. Files were staged and processed in batches of at
+most five through the background worker. Every decoded record was compared
+with its original parsed JSON, including object keys, numeric values and array
+order, allowing the normal completion of missing identifiers. The first and
+last JSON downloads in each set were checked separately.
+
+| Objects | Original MiB | Parts | Compact JSON MiB | HDF5 MiB | Database growth MiB | Worker peak MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 295 | 86.97 | 4 | 46.532 | 10.801 | 14.438 | 158.9 |
+| 96 | 112.49 | 5 | 112.485 | 35.484 | 37.820 | 193.9 |
+| 305 | 357.51 | 16 | 357.509 | 112.787 | 119.668 | 194.3 |
+| **696** | **556.97** | **25** | **516.526** | **159.072** | **171.926** | **194.3 max** |
+
+Growth uses `pg_database_size` before and after each import. It includes local
+table, index, graph and report growth. It excludes external WAL storage,
+backups, network transfer and other service processes. The combined increase
+was about one third of compact JSON in these samples. Small or less compressible
+objects can have very different costs. Do not extrapolate a guaranteed object
+count from a 10 TB allocation.
+
+In the SQLite worker experiment, the 295 object file used about 346 MiB at
+peak as one input and about 161 MiB as four parts. Releasing numeric buffers
+and clearing debug SQL history between files reduced the 305 object run from
+about 405 MiB to 200 MiB. On that same local dataset the first keyword results
+page took about 0.08 seconds after the listing changes, compared with about
+3.1 seconds to render all results previously. These are single workstation
+observations with different result sizes. Repeat load tests behind the target
+proxy with the web process, model, email and database active.
+
+The Render pilot therefore defaults to 24 MiB per file and 120 MiB per batch.
+Other installations retain 100 MiB and 250 MiB. Both can be configured.
+Keep five files, 1,000 objects, depth 100 and 20 hourly attempts per account
+during the pilot. Review shared campus IP limits before group onboarding.
+The 5 GiB logical user allowance is independent of physical space. Set
+`UPLOAD_SITE_QUOTA_MIB` after measuring headroom on the actual host.
+
+## Recovery rehearsal
+
+A local PostgreSQL custom archive was restored into a separate empty database.
+Four records covered owner only, currently shared, public and revoked access.
+The full storage digest agreed before and after restore. A deliberate grant
+removal in the isolated copy caused the comparison to fail as expected.
+Both copies passed 16 download decisions across four viewer roles, two
+collection checks, verification of all 4,096 samples per test curve, and
+confirmation of the saved recovery email state. Recovered sessions and pending
+recovery messages were cleared only in the isolated copy.
+
+## Verification
+
+Run the [local checks](../../README.md#verification) and repeat the suite using
+the [local PostgreSQL settings](../deployment/public-pilot.md#local-postgresql-verification).
+Chrome used desktop widths 1280, 1440 and 1920. Registration, code confirmation,
+password recovery and sign in also ran with JavaScript disabled.
+
+| Final run | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| Django with local PostgreSQL | 1,422 | 0 | 0 |
+| Django with SQLite | 1,404 | 18 | 0 |
+| JavaScript with Node and Chrome | 167 | 0 | 0 |
+
+All browser checks ran. The 18 cases requiring database capabilities absent
+from SQLite ran in the PostgreSQL suite.
+
+**Additional checks**
+* `pip check`, `manage.py check`, `makemigrations --check --dry-run` and
+  `migrate --check` passed. Local SQLite applied migrations 0024 through 0026.
+* Static collection in an empty directory produced 351 files. A synthetic
+  production settings check with no database connection confirmed that missing
+  mail, database identity checks and a site quota produce distinct warnings.
+  With those settings supplied, Django retained `security.W005` and
+  `security.W021`. IT must decide HSTS scope and preload for the chosen domain.
+* The published package metadata review covered 66 installed dependencies.
+  After the [Django 5.2.20 update](https://docs.djangoproject.com/en/5.2/releases/5.2.20/)
+  and [Django REST framework 3.18.3 update](https://www.django-rest-framework.org/community/release-notes/#3183),
+  the repeat check returned no listed advisories for those versions at review
+  time. Recheck on the release date and on the server platform.
+
+### Regression checks during the review
+
+* `test_current_schema_example_has_direct_fields_and_unchanged_download` and
+  `test_detail_and_download_keep_access_rules_and_original_json` caught a
+  change in single download formatting. Restored the original JSON layout.
+* `test_selection_comparison_navigation_exports_and_native_controls` needed
+  a deliberate failure of the local Chart.js asset to test fallback.
+  `test_help_navigation_and_desktop_layout` and
+  `test_upload_explains_visibility_and_accounts_only_for_the_owners_logical_usage`
+  were updated for the session wording and usage markup.
+* `test_device_revocation_and_logout_across_tabs` exposed a test server
+  blocked by an idle browser connection. A concurrent test server now
+  serializes application access only for a shared in memory SQLite connection.
+* Recovery queue tests now use real transactions because the worker closes
+  old connections. Simultaneous PostgreSQL claims delivered exactly one test
+  email. Disabled delivery still allowed expired requests to be removed.
+* Early runs overlapping route and migration edits produced stale module
+  errors. Affected migration, upload feedback and background processing
+  checks passed after restarting from the current source.
+* A provisional progress update failed once during the large local replay.
+  Windows also refused replacement of a file held open by a reader. A single
+  bounded retry covers a brief lock. Tests verify that persistent progress
+  errors cannot alter the final saved result. The second PostgreSQL replay
+  completed all 696 records without a progress warning. The storage and
+  public sharing checks passed for all three sets. Both summary and graph
+  preparation commands reported zero pending rows.

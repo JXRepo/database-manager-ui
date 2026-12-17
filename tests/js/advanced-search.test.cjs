@@ -1126,8 +1126,9 @@ describe('advanced search controls in Chromium', {skip: !existsSync(chromiumPath
 
   test('live feed shows the full public total and updates it independently of its limited list', async t => {
     const template = readFileSync(join(__dirname, '../../templates/pages/search.html'), 'utf8');
-    const source = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    const source = [...template.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
       .map(match => match[1]).find(script => script.includes('refreshLiveDataObjects'));
+    assert.ok(source, 'The template should include the live data script');
     const evaluate = await page(t);
     await evaluate(`
       document.body.innerHTML = '<div id="liveDataCount" hidden></div>' +

@@ -126,7 +126,8 @@ def collection_summaries(accessible_queryset, *, prepare_all=False, require_comp
         bool
             Whether this caller requires a new projection.
         """
-        return summary is None or (require_comparison and summary.get("summary_version") != SUMMARY_VERSION)
+        return (summary is None or (require_comparison and summary.get("summary_version") != SUMMARY_VERSION)
+                or (prepare_all and "listing" not in summary))
 
     def within_budget(size_bytes):
         """
@@ -194,8 +195,8 @@ def collection_summaries(accessible_queryset, *, prepare_all=False, require_comp
                     budget.prepared_bytes += raw_bytes
             del current
         detail_url = reverse("json_data_detail", args=[obj.pk])
-        displayed = summary if require_comparison else {key: value for key, value in summary.items()
-                                                        if key not in {"comparison", "parameter_map"}}
+        omitted = {"listing"} if require_comparison else {"listing", "comparison", "parameter_map"}
+        displayed = {key: value for key, value in summary.items() if key not in omitted}
         row = {**displayed, "pk": obj.pk, "detail_url": detail_url, "graph_url": detail_url + "?tab=graph"}
         if viewer is not None:
             row["access"] = record_access(obj, viewer)

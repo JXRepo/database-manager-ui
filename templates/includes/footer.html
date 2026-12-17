@@ -4,7 +4,7 @@
         <div class="col my-1">
           <p class="m-0">&copy; FAIR Data Platform</p>
         </div>
-        <div class="col-auto my-1">
+        <div class="col-auto my-1{% if request.user.is_authenticated %} me-lg-5{% endif %}">
           <ul class="list-inline footer-link mb-0">
             <li class="list-inline-item"><span>Materials Simulation Data Management</span></li>
           </ul>

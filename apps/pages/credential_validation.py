@@ -4,6 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
@@ -12,6 +13,7 @@ from django.views.decorators.http import require_POST
 from .forms import ORCIDAccountSetupForm, SignUpForm
 from .middleware import requires_orcid_account_setup
 from .rate_limits import consume_rate_limit, get_client_identifier
+from .session_policy import REGISTRATION_KEY
 
 
 CREDENTIAL_FIELDS = ("username", "email", "password1", "password2")
@@ -69,8 +71,8 @@ def validate_account_credentials(request):
     """
     Return bounded credential feedback without saving or authenticating users
 
-    Registration checks never exclude existing users. ORCID setup checks only
-    exclude the authenticated account while its initial setup is pending.
+    Registration checks require the browser's verified address. ORCID setup
+    checks only exclude the account while its initial setup is pending.
 
     Parameters
     ----------
@@ -119,6 +121,14 @@ def validate_account_credentials(request):
                 return JsonResponse({"error": "Account setup is unavailable."}, status=403)
             form = ORCIDAccountSetupForm(data=data, instance=copy(request.user))
         else:
+            pending = request.session.get(REGISTRATION_KEY, {})
+            if (
+                request.user.is_authenticated
+                or pending.get("verified") is not True
+                or pending.get("expires", 0) <= timezone.now().timestamp()
+                or pending.get("email") != data["email"]
+            ):
+                return JsonResponse({"error": "Verify your email before checking credentials."}, status=403)
             form = SignUpForm(data=data)
 
         return JsonResponse({"errors": _credential_errors(form)})
