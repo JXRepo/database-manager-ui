@@ -6,6 +6,51 @@ This runbook covers the minimum operator steps for the public pilot deployment o
 
 Uploaded JSON files are parsed into `JSONData` rows. The original uploaded files are not retained after processing.
 
+## HDF5 storage
+
+New uploads store one compressed HDF5 image in each object's PostgreSQL row.
+The image, access settings and sharing records commit together. Include the
+binary column in backups and restores. The SQL `data` column on converted rows
+contains just the identifier and title lookup. Use the application's authorized
+JSON exports for complete objects. Uploaded HDF5 files are not accepted.
+
+Migration `0023_object_hdf5` adds nullable columns. Old workers can finish
+writing JSON during the build. New workers can read both formats. Keep the
+conversion command out of the build since the previous release cannot read
+encoded objects. Verify that every web and upload process is running the new
+release before admitting new writes or converting historical rows.
+
+For an existing installation, verify a database backup and free space for the
+rewrite, then run a small batch using the deployed application settings.
+
+```bash
+python manage.py backfill_hdf5 --limit 25
+```
+
+Each record is locked and checked by decoding its image and comparing it to the
+original parsed object before the JSON column is reduced. The command keeps
+quota sizes, source digests, graph summaries, identifiers and access intact.
+Check the reported remaining count, an authorized JSON export and an existing
+Study selection. Finish the conversion with the same application version.
+
+```bash
+python manage.py backfill_hdf5 --all
+```
+
+On failure the affected record keeps its JSON and earlier commits remain
+valid. Correct the reported error and rerun the command. Reruns skip encoded
+rows. A zero remaining count means the conversion is complete. Space released
+inside the database can be reused before the database file shrinks. Allow for
+indexes, transaction logs and backups when planning storage.
+
+To roll back this release, stop traffic and upload workers, verify a recent
+backup and allow room for complete JSON. With the HDF5 application still
+installed, run `python manage.py migrate pages 0022`. This reconstructs full
+JSON before removing the binary columns. Start the previous release with
+traffic still paused and verify a complete export before reopening access.
+Rolling back application code alone would expose only partial objects to the
+old application.
+
 ## Background Uploads
 
 Gunicorn automatically loads `gunicorn.conf.py` with the existing Render start

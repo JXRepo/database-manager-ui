@@ -6,15 +6,14 @@ import json
 import math
 
 from django.contrib.auth.decorators import login_required
-from django.db import connections, transaction
-from django.db.models import BigIntegerField, BinaryField, F, Func, TextField
-from django.db.models.functions import Cast
+from django.db import transaction
 from django.http import JsonResponse
 from django.urls import reverse
 from django.views.decorators.http import require_GET
 
 from apps.dyn_api.metadata_compat import field_name, metadata_view, unwrap_single_value
 
+from .object_storage import source_bytes
 from .research_collections import _owned_collection, _selection_ids, _validate_access, accessible_objects
 from .study_comparison import UNIT_FIELDS, parse_comparison_ids
 
@@ -382,11 +381,7 @@ def _curve_response(request, objects, *, selection_ids=None):
             raise ValueError(UNAVAILABLE_CURVES)
         if selection_ids is not None:
             _validate_access(request.user, selection_ids)
-        postgres = connections[objects.db].vendor == "postgresql"
-        byte_length = Func(
-            Cast(F("data"), TextField() if postgres else BinaryField()),
-            function="OCTET_LENGTH" if postgres else "LENGTH", output_field=BigIntegerField(),
-        )
+        byte_length = source_bytes(objects.db)
         sizes = list(selected.annotate(curve_raw_bytes=byte_length).values_list("pk", "curve_raw_bytes"))
         if len(sizes) != len(ids):
             raise ValueError(UNAVAILABLE_CURVES)

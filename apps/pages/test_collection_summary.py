@@ -167,9 +167,7 @@ class CollectionSummaryTests(TestCase):
         with CaptureQueriesContext(connection) as queries:
             result = self.graph()
         self.assertEqual(result["object_rows"][0]["title"], "Updated directly")
-        self.assertEqual(sum(item["sql"].startswith(
-            'SELECT "pages_jsondata"."id", "pages_jsondata"."data"',
-        ) for item in queries), 1)
+        self.assertEqual(sum('"hdf5_payload"' in item["sql"] for item in queries), 1)
         self.record.refresh_from_db()
         self.assertEqual(self.record.collection_summary["title"], "Updated directly")
         with CaptureQueriesContext(connection) as warm:
@@ -334,9 +332,7 @@ class CollectionSummaryTests(TestCase):
         })
         self.assertEqual(pending.context["object_rows"], [])
         self.assertIsNone(pending.context["relationship_graph"])
-        self.assertEqual(sum(item["sql"].startswith(
-            'SELECT "pages_jsondata"."id", "pages_jsondata"."data"',
-        ) for item in queries), 25)
+        self.assertEqual(sum('"hdf5_payload"' in item["sql"] for item in queries), 25)
         ready = self.client.get(reverse("collection_detail", args=[collection.pk]))
         self.assertEqual(ready.status_code, 200)
         self.assertEqual(ready.context["object_total"], 30)
@@ -360,9 +356,7 @@ class CollectionSummaryTests(TestCase):
         self.assertEqual(raised.exception.ready_count, 1)
         self.assertEqual(raised.exception.total_count, 3)
         self.assertFalse(raised.exception.requires_admin)
-        self.assertEqual(sum(item["sql"].startswith(
-            'SELECT "pages_jsondata"."id", "pages_jsondata"."data"',
-        ) for item in queries), 1)
+        self.assertEqual(sum('"hdf5_payload"' in item["sql"] for item in queries), 1)
 
     def test_unknown_or_oversized_records_require_operator_without_raw_fetch(self):
         """
@@ -384,9 +378,7 @@ class CollectionSummaryTests(TestCase):
                     "ready_count": 0, "total_count": 1, "requires_admin": True,
                 })
                 self.assertNotContains(response, "Hidden record", status_code=503)
-                self.assertFalse(any(item["sql"].startswith(
-                    'SELECT "pages_jsondata"."id", "pages_jsondata"."data"',
-                ) for item in queries))
+                self.assertFalse(any('"hdf5_payload"' in item["sql"] for item in queries))
 
     def test_stale_size_cannot_allow_an_oversized_raw_data_fetch(self):
         """
@@ -401,9 +393,7 @@ class CollectionSummaryTests(TestCase):
         self.assertTrue(raised.exception.requires_admin)
         self.assertEqual(raised.exception.ready_count, 0)
         self.assertEqual(raised.exception.total_count, 1)
-        self.assertFalse(any(item["sql"].startswith(
-            'SELECT "pages_jsondata"."id", "pages_jsondata"."data"',
-        ) for item in queries))
+        self.assertFalse(any('"hdf5_payload"' in item["sql"] for item in queries))
         self.record.refresh_from_db()
         self.assertEqual(self.record.size_bytes, 64)
         call_command("backfill_collection_summaries", all=True, stdout=StringIO())
@@ -420,9 +410,7 @@ class CollectionSummaryTests(TestCase):
                 with self.assertRaises(CollectionSummaryPending) as raised:
                     self.graph()
         self.assertTrue(raised.exception.requires_admin)
-        self.assertFalse(any(item["sql"].startswith(
-            'SELECT "pages_jsondata"."id", "pages_jsondata"."data"',
-        ) for item in queries))
+        self.assertFalse(any('"hdf5_payload"' in item["sql"] for item in queries))
 
     def test_invalid_save_retains_error_status_during_summary_preparation(self):
         """

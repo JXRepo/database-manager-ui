@@ -1,4 +1,5 @@
 from .models import DataNotification
+from .object_storage import with_object_labels
 
 
 def shared_data_notifications(request):
@@ -27,7 +28,7 @@ def shared_data_notifications(request):
 
     notifications = []
 
-    for notification in notification_queryset[:5]:
+    for notification in with_object_labels(notification_queryset, prefix="data_object__")[:5]:
         notifications.append(
             {
                 "notification_id": notification.id,

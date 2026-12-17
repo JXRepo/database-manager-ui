@@ -1,12 +1,15 @@
 import uuid
+from copy import copy
 
 from django.db import connections, models, router, transaction
 from django.contrib.auth.models import User
 from django.core.validators import URLValidator
 
-from apps.dyn_api.metadata_compat import field_value, identifier_lookup
+from apps.dyn_api.metadata_compat import field_value
 from .collection_summary import build_collection_summary
 from .graph_facets import INDEX_VERSION
+from .object_storage import ObjectJSONField, STORAGE_FIELDS, check_storage_update, lookup_fields, object_fields
+
 
 class Product(models.Model):
     """
@@ -54,10 +57,30 @@ class JSONDataQuerySet(models.QuerySet):
         int
             Number of updated records.
         """
+        check_storage_update(kwargs)
         if "data" in kwargs:
+            data = kwargs["data"]
+            if hasattr(data, "resolve_expression"):
+                if not all(name in kwargs for name in STORAGE_FIELDS):
+                    raise ValueError("Object updates require complete JSON values.")
+            else:
+                kwargs.update(object_fields(data))
+                kwargs["data"] = lookup_fields(data)
             kwargs["collection_summary"] = None
             kwargs["graph_index_version"] = 0
         return super().update(**kwargs)
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        """Send matching projections and images in Django's batched CASE updates"""
+        if "data" not in fields:
+            return super().bulk_update(objs, fields, batch_size)
+        rows = []
+        for obj in objs:
+            row = copy(obj)
+            row._prepare_storage()
+            row.data = lookup_fields(obj.data)
+            rows.append(row)
+        return super().bulk_update(rows, list(dict.fromkeys([*fields, *STORAGE_FIELDS])), batch_size)
 
     def bulk_create(self, objs, batch_size=None, ignore_conflicts=False,
                     update_conflicts=False, update_fields=None, unique_fields=None):
@@ -81,18 +104,23 @@ class JSONDataQuerySet(models.QuerySet):
             Inserted objects returned by Django.
         """
         objs = list(objs)
+        if update_conflicts:
+            check_storage_update(update_fields)
         self._for_write = True
         using = self.db
         can_index = (not ignore_conflicts and connections[using].features.can_return_rows_from_bulk_insert
                      and (not update_conflicts or "data" in (update_fields or ())))
         projections = []
         for obj in objs:
+            obj._prepare_storage()
             facets = [] if can_index else None
             obj.collection_summary = build_collection_summary(obj.data, graph_facets=facets)
             obj.graph_index_version = INDEX_VERSION if can_index else 0
             projections.append(facets)
         if update_conflicts and update_fields and "data" in update_fields:
-            update_fields = list(dict.fromkeys([*update_fields, "collection_summary", "graph_index_version"]))
+            update_fields = list(dict.fromkeys([
+                *update_fields, *STORAGE_FIELDS, "collection_summary", "graph_index_version",
+            ]))
         with transaction.atomic(using=using):
             records = super().bulk_create(
                 objs, batch_size=batch_size, ignore_conflicts=ignore_conflicts,
@@ -102,7 +130,16 @@ class JSONDataQuerySet(models.QuerySet):
             if can_index:
                 GraphFacet.store(using, {obj.pk: rows for obj, rows in zip(records, projections)},
                                  replace=update_conflicts)
+            for obj in records:
+                obj.__dict__.pop("hdf5_payload", None)
             return records
+
+
+class JSONDataManager(models.Manager.from_queryset(JSONDataQuerySet)):
+    """Avoid transferring the same HDF5 image twice on ordinary record reads"""
+
+    def get_queryset(self):
+        return super().get_queryset().defer("hdf5_payload")
 
 
 class JSONData(models.Model):
@@ -114,7 +151,13 @@ class JSONData(models.Model):
     owner : User
         Owner of the data object
     data : dict
-        Raw JSON object
+        Complete unwrapped JSON object, reconstructed on read
+    hdf5_payload : bytes or None
+        Compressed image for one object, absent for legacy JSON
+    source_json_bytes : int or None
+        Uncompressed JSON length for bounded reads
+    source_json_digest : str or None
+        Source fingerprint used by saved analyses
     collection_summary : dict or None
         Derived collection labels without raw arrays, or missing for legacy data
     identifier_fingerprint : str
@@ -130,7 +173,10 @@ class JSONData(models.Model):
     """
 
     owner = models.ForeignKey(User, on_delete=models.CASCADE)
-    data = models.JSONField()
+    data = ObjectJSONField()
+    hdf5_payload = models.BinaryField(null=True, editable=False, serialize=False)
+    source_json_bytes = models.PositiveBigIntegerField(null=True, editable=False, serialize=False)
+    source_json_digest = models.CharField(max_length=32, null=True, editable=False, serialize=False)
     collection_summary = models.JSONField(null=True, blank=True, editable=False)
     graph_index_version = models.PositiveSmallIntegerField(default=0, db_default=0, editable=False, db_index=True)
     identifier_fingerprint = models.CharField(
@@ -147,7 +193,12 @@ class JSONData(models.Model):
         related_name="shared_json_data",
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
-    objects = JSONDataQuerySet.as_manager()
+    objects = JSONDataManager()
+
+    def _prepare_storage(self):
+        """Prepare the payload and read guards before any database write"""
+        for name, value in object_fields(self.data).items():
+            setattr(self, name, value)
 
     def save(self, *args, **kwargs):
         """
@@ -161,6 +212,7 @@ class JSONData(models.Model):
             Standard model save options.
         """
         fields = kwargs.get("update_fields")
+        check_storage_update(fields)
         deferred = self.get_deferred_fields()
         if fields is None and "data" in deferred and not kwargs.get("force_insert"):
             using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
@@ -168,21 +220,22 @@ class JSONData(models.Model):
                 fields = {
                     field.attname for field in self._meta.concrete_fields
                     if not field.primary_key and field.attname not in deferred
-                    and field.name not in {"collection_summary", "graph_index_version"}
+                    and field.name not in {"collection_summary", "graph_index_version", *STORAGE_FIELDS}
                 }
                 kwargs["update_fields"] = fields
         if (fields is None and "data" not in deferred) or (fields and "data" in fields):
-            self.identifier_lookup = identifier_lookup(field_value(self.data, "identifier"))
+            self._prepare_storage()
             facets = []
             self.collection_summary = build_collection_summary(self.data, graph_facets=facets)
             self.graph_index_version = INDEX_VERSION
             if fields is not None:
-                kwargs["update_fields"] = set(fields) | {"identifier_lookup", "collection_summary", "graph_index_version"}
+                kwargs["update_fields"] = set(fields) | {*STORAGE_FIELDS, "collection_summary", "graph_index_version"}
             using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
             replace = self.pk is not None
             with transaction.atomic(using=using):
                 super().save(*args, **kwargs)
                 GraphFacet.store(using, {self.pk: facets}, replace=replace)
+            self.__dict__.pop("hdf5_payload", None)
             return
         super().save(*args, **kwargs)
 
@@ -538,7 +591,8 @@ class DataNotification(models.Model):
         object
             All recognized titles as readable text or the identifier fallback.
         """
-        title = field_value(self.data_object.data, "title")
+        labels = self.object_labels if hasattr(self, "object_labels") else self.data_object.data
+        title = field_value(labels, "title")
         if isinstance(title, list):
             title = ", ".join(str(value) for value in title)
         return title or self.display_identifier or "Data object"
@@ -553,7 +607,8 @@ class DataNotification(models.Model):
         object
             Original identifier value, if supplied.
         """
-        return field_value(self.data_object.data, "identifier")
+        labels = self.object_labels if hasattr(self, "object_labels") else self.data_object.data
+        return field_value(labels, "identifier")
 
     def __str__(self):
         """

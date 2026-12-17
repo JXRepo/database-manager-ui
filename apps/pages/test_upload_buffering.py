@@ -62,7 +62,7 @@ class UploadBufferingTests(TestCase):
             response = self.client.post(
                 reverse("upload_json"), {"file": files}, HTTP_ACCEPT="application/x-ndjson",
             )
-            self.addCleanup(response.close)
+            self.addCleanup(lambda: response.closed or response.close())
             self.assertTrue(response.streaming)
             paths = [file.temporary_file_path() for file in response.wsgi_request.FILES.getlist("file")]
             self.assertTrue(all(os.path.exists(path) for path in paths))
@@ -78,7 +78,7 @@ class UploadBufferingTests(TestCase):
 
         self.assertEqual(len(references), 6)
         self.assertEqual(JSONData.objects.count(), 3)
-        response.close()
+        self.assertTrue(response.closed)
         self.assertFalse(any(os.path.exists(path) for path in paths))
 
     def test_depth_validation_does_not_allocate_work_for_every_array_value(self):

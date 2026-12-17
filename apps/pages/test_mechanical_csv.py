@@ -75,7 +75,7 @@ class MechanicalCSVTests(TestCase):
         """
         self.assertEqual(response.status_code, 200)
         content = b"".join(response.streaming_content)
-        response.close()
+        self.assertTrue(response.closed)
         return content
 
     def test_all_csv_keeps_precision_units_and_unequal_lengths(self):

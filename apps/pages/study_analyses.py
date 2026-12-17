@@ -10,15 +10,14 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import connections, transaction
-from django.db.models import BigIntegerField, BinaryField, F, Func, TextField
-from django.db.models.functions import Cast, MD5
+from django.db import transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import SavedStudyAnalysis
+from .object_storage import source_bytes, source_digest
 
 
 MAX_ANALYSES = 100
@@ -227,7 +226,7 @@ def _source_digests(user, collection, state):
     Returns
     -------
     dict
-        Original record IDs mapped to database JSON digests, without raw data.
+        Original record IDs mapped to source JSON digests, without raw data.
 
     Raises
     ------
@@ -245,15 +244,13 @@ def _source_digests(user, collection, state):
         raise ValueError(UNAVAILABLE_ANALYSIS)
     if list(selected.values_list("pk", flat=True)) != sorted(ids):
         raise ValueError(UNAVAILABLE_ANALYSIS)
-    postgres = connections[selected.db].vendor == "postgresql"
-    byte_length = Func(Cast(F("data"), TextField() if postgres else BinaryField()),
-                       function="OCTET_LENGTH" if postgres else "LENGTH", output_field=BigIntegerField())
+    byte_length = source_bytes(selected.db)
     sizes = list(selected.annotate(raw_bytes=byte_length).values_list("raw_bytes", flat=True))
     if len(sizes) != len(ids):
         raise ValueError(UNAVAILABLE_ANALYSIS)
     if any(size is None or size <= 0 for size in sizes) or sum(sizes) > MAX_SOURCE_BYTES:
         raise ValueError(SOURCE_LIMIT)
-    return {str(pk): digest for pk, digest in selected.annotate(source_digest=MD5(Cast("data", TextField())))
+    return {str(pk): digest for pk, digest in selected.annotate(source_digest=source_digest())
             .values_list("pk", "source_digest")}
 
 

@@ -52,7 +52,7 @@ def _metadata_names(value, name_keys):
     return names
 
 
-def filter_my_data_objects(data_objects, query):
+def filter_my_data_objects(data_objects, query, *, prepare):
     """
     Filter owned objects and build dropdown choices with matching counts
 
@@ -65,6 +65,8 @@ def filter_my_data_objects(data_objects, query):
         Owned JSONData objects in display order.
     query : QueryDict
         Selected dropdown values from the GET request.
+    prepare : callable
+        Build the display row before releasing the current object's samples.
 
     Returns
     -------
@@ -99,7 +101,7 @@ def filter_my_data_objects(data_objects, query):
                 mismatched.add(name)
 
         if not mismatched:
-            matches.append(obj)
+            matches.append(prepare(obj, data=data))
         for name, names in values.items():
             if not mismatched or mismatched == {name}:
                 totals[name] += 1

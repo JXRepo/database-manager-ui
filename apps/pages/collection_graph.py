@@ -9,13 +9,13 @@ from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 from django.db import connections, transaction
-from django.db.models import BigIntegerField, BinaryField, Count, F, Func, Q, TextField
-from django.db.models.functions import Cast
+from django.db.models import Count, Q
 from django.urls import reverse
 
 from .collection_predicates import COLLECTION_PREDICATES
 from .collection_summary import build_collection_summary
 from .graph_access import record_access
+from .object_storage import source_bytes
 from .study_comparison import SUMMARY_VERSION, outdated_summary_query
 
 
@@ -177,14 +177,8 @@ def collection_summaries(accessible_queryset, *, prepare_all=False, require_comp
                         continue
                     raw_bytes = current.size_bytes
                     if not prepare_all:
-                        postgres = connections[accessible_queryset.db].vendor == "postgresql"
-                        byte_length = Func(
-                            Cast(F("data"), TextField() if postgres else BinaryField()),
-                            function="OCTET_LENGTH" if postgres else "LENGTH",
-                            output_field=BigIntegerField(),
-                        )
                         raw_bytes = accessible_queryset.filter(pk=current.pk).annotate(
-                            summary_raw_bytes=byte_length,
+                            summary_raw_bytes=source_bytes(accessible_queryset.db),
                         ).values_list("summary_raw_bytes", flat=True).first()
                         if raw_bytes is None:
                             pending = True

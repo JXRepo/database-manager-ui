@@ -6,14 +6,13 @@ from dataclasses import dataclass, field
 import json
 import math
 
-from django.db import connections, transaction
-from django.db.models import BigIntegerField, BinaryField, F, Func, TextField
-from django.db.models.functions import Cast
+from django.db import transaction
 from django.http import Http404
 from django.urls import reverse
 
 from apps.dyn_api.metadata_compat import DESCRIPTIVE_FIELDS, _metadata_shape, matched_field_name
 
+from .object_storage import source_bytes
 from .research_collections import _owned_collection, _selection_ids, _validate_access, accessible_objects
 
 
@@ -544,9 +543,7 @@ def build_parameter_context(request, ids, *, collection=None, selection_token=""
                 _validate_access(request.user, members)
                 if not set(ids).issubset(members):
                     raise ValueError(UNAVAILABLE_PARAMETERS)
-            postgres = connections[selected.db].vendor == "postgresql"
-            byte_length = Func(Cast(F("data"), TextField() if postgres else BinaryField()),
-                               function="OCTET_LENGTH" if postgres else "LENGTH", output_field=BigIntegerField())
+            byte_length = source_bytes(selected.db)
             sizes = list(selected.annotate(parameter_raw_bytes=byte_length).values_list("pk", "parameter_raw_bytes"))
             if len(sizes) != len(ids):
                 raise ValueError(UNAVAILABLE_PARAMETERS)

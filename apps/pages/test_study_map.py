@@ -414,8 +414,7 @@ class ParameterMapTests(TestCase):
         self.assertFalse(context["ready"])
         self.assertTrue(context["preparation"]["requires_admin"])
         self.assertEqual(context["counts"], {})
-        self.assertTrue(all(not query["sql"].startswith('SELECT "pages_jsondata"."id", "pages_jsondata"."data"')
-                            for query in queries))
+        self.assertFalse(any('"hdf5_payload"' in query["sql"] for query in queries))
         JSONData.objects.filter(pk=record.pk).update(size_bytes=0)
         with patch("apps.pages.collection_graph.build_collection_summary") as builder:
             self.assertTrue(self.context()["preparation"]["requires_admin"])

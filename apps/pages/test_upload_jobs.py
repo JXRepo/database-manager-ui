@@ -11,7 +11,7 @@ from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import OperationalError
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -25,7 +25,7 @@ from .upload_jobs import (
 )
 
 
-class UploadJobTests(TestCase):
+class UploadJobTests(TransactionTestCase):
     """
     Verify durable results, private staging and atomic background file saves
     """

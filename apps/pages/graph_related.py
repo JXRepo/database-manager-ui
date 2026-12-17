@@ -223,7 +223,7 @@ def graph_related(request, pk):
         source = GraphFacet.objects.filter(
             record_id=pk, node=params["node"], kind=params["rule"],
             record__in=accessible.filter(graph_index_version=INDEX_VERSION),
-        ).select_related("record").defer("record__data").first()
+        ).select_related("record").defer("record__data", "record__hdf5_payload").first()
         if source is None:
             raise ValueError(INVALID)
         context = _context(request, source, candidates, scope, picks, focus, page, navigation)

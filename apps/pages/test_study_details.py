@@ -421,7 +421,7 @@ class StudyParameterTests(TestCase):
         self.assertEqual(context["rows"], [])
         self.assertEqual([obj["title"] for obj in context["objects"]], [f"Object {self.first.pk}", f"Object {self.public.pk}"])
         self.assertTrue(any("parameter_raw_bytes" in query["sql"] for query in queries))
-        self.assertFalse(any('"id", "pages_jsondata"."data"' in query["sql"] for query in queries))
+        self.assertFalse(any('"hdf5_payload"' in query["sql"] for query in queries))
 
     def test_same_freeform_units_are_only_a_recorded_text_match(self):
         """

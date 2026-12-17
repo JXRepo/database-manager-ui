@@ -114,13 +114,13 @@ The application currently enforces these limits:
 | Combined file size per submission | 250 MiB |
 | Data objects per submission | 1,000 |
 | JSON container depth | 100 |
-| Stored JSON per user | 5 GiB |
+| Uncompressed JSON per user | 5 GiB |
 | Upload attempts per user | 20 per hourly window |
 
 One MiB is 1,048,576 bytes; one GiB is 1,024 MiB.
-The per-user storage quota counts compact UTF-8 JSON,
-not the size of the original files. It is a limit on currently stored data, not
-a monthly allowance. Deleting your records frees your personal quota. Failed
+The per-user storage quota counts each object's compact UTF-8 JSON before HDF5
+compression. It applies to currently stored data, independently of the size and
+formatting of the uploaded files. Deleting your records frees your personal quota. Failed
 upload submissions also count toward the upload rate limit.
 
 The upload page shows these allowances directly from the active settings. On the
@@ -193,9 +193,10 @@ search, and data management controls remain inside the workspace.
 - Share private data with specific usernames.
 - Export an individual data object or a selected list of accessible objects as JSON.
 
-Each data object becomes a separate `JSONData` record, but a JSON file is saved
-only when every object in it passes validation. An error in any object rejects
-the whole file, including its other valid objects. The original file is not retained.
+Each data object becomes a separate `JSONData` record. The service stores one
+compressed HDF5 image per object and discards the original upload after processing.
+The objects in a file and their sharing notifications commit together. An error
+in any object rejects the whole file, including its other valid objects.
 
 Every file is checked in the selected order, including files after a failure.
 Within each readable file, validation examines every data object and collects
@@ -377,14 +378,12 @@ beyond the latest 20, and refreshes with the list every ten seconds while the
 page is visible. Individual feed rows omit the repeated Public badge.
 It is not filtered by the search form. Longer feeds
 scroll within the panel rather than stretching each card.
-Search scans stored JSON one record at a time and retains display summaries for
-matches rather than every original payload. Sharing flags are fetched with the
-records, and an access filter restricts the database query before JSON is read.
-Keyword matching and result summaries reuse the same recognized metadata;
-plain numeric curves avoid unnecessary per-sample normalization. Search still
-reads the accessible JSON in the application; this is not an indexed search
-designed for large datasets. See the [search performance verification](docs/qa/2026-11-01-search-performance.md)
-for local measurements and remaining limits.
+The feed and notification labels use the identifier and title lookup without
+decompressing HDF5 images. Search applies access filters in the database, reads
+one object at a time and retains display summaries for matches. Keyword matching
+and result summaries reuse the same recognized metadata. Broad searches still
+decode each accessible object in the application. The earlier
+[search measurements](docs/qa/2026-11-01-search-performance.md) predate HDF5 storage.
 
 ## Charts
 
@@ -643,8 +642,8 @@ unchanged. Migration `0019_savedstudyanalysis` adds its table.
 
 Opening checks the entire saved selection and warns if accessible source JSON
 changed since saving. It never silently accepts a new baseline. Source checks
-compute database digests only after current access and actual byte checks, with
-16 MiB combined JSON per saved selection; no source JSON is copied into an
+compare digests only after current access and uncompressed byte checks, with
+16 MiB combined JSON per saved selection. No source JSON is copied into an
 analysis. Missing access or membership prevents reopening the selected set rather
 than dropping records. Concurrent edits require matching revisions; conflicts
 return 409 and retain the submitted name and notes. Source changes and matching
@@ -652,7 +651,7 @@ digests are technical revision checks, not scientific identity claims.
 
 Detailed inspection is an explicit native GET action. It rechecks ownership,
 membership and current access under collection and ordered object locks, and checks
-actual database JSON byte lengths before loading the complete selected set. Requests
+uncompressed JSON byte lengths before loading the complete selected set. Requests
 over 16 MiB retain source links without a partial inspection. Traversal is bounded
 to 6,000 nodes and depth 30, with 32 entries per array, 300 table rows and 512
 characters per cell. Missing, conflicting and shortened content stays incomplete;
@@ -703,7 +702,7 @@ equivalents and unpaired tails are identified. Missing or conflicting sources st
 visible with an explanation and links to the original record.
 
 Curve requests recheck the complete selected membership and current access, reject
-more than 16 MiB of actual stored JSON or 100,000 paired samples in total, and return
+more than 16 MiB of uncompressed JSON or 100,000 paired samples in total, and return
 no partial curve preview when over budget. Larger records remain available through
 their individual detail pages. Native criteria forms, selectors and source links
 work without JavaScript; drawing and sample inspection need JavaScript. Candidate
@@ -1570,7 +1569,7 @@ uses the new calculation; retain the identifier when importing an existing recor
 The separate `identifier_lookup` digest still supports duplicate checks for
 alternative identifier field spellings without changing their text. Migration
 `0014_jsondata_identifier_lookup` provides this internal index, with a JSON
-lookup fallback for older canonical records. No new migration is needed.
+lookup fallback for older canonical records.
 
 All identifiers, supplied or generated, are checked against every stored record
 (including private records), other objects in the same file, and all files in
@@ -1712,6 +1711,34 @@ Without usable production configuration, the recovery page explicitly reports
 that email is unavailable and refuses submissions instead of writing reset
 tokens to production logs.
 
+## Object storage
+
+Uploads and downloads use JSON. The service builds an independent HDF5 image
+for every new object in [object_hdf5.py](apps/pages/object_hdf5.py). Each image
+contains a compressed manifest with the original keys, metadata and array paths.
+Long homogeneous numeric lists use compressed, checksummed datasets with
+64 bit floating point or signed integer samples. Mixed lists, larger integers,
+numeric strings, booleans and other values remain in the manifest. JSON export
+restores the original structure, units, sample order and precision of the parsed
+object, including any identifier generated at upload.
+
+The image resides in `JSONData.hdf5_payload` in the same database row as the
+object's owner, access settings and quota size. SQLite uses a BLOB and PostgreSQL
+uses bytea. Deleting or rolling back a record also removes its image. A database
+backup includes all the images. No separate storage service or permanent upload
+directory is required.
+
+Use `JSONData.data` or `values_list("data", flat=True)` to read complete objects.
+For encoded rows the SQL column `data` contains only recognized identifier and
+title values. SQL key lookups are limited to those fields. Preserve the existing
+metadata compatibility view for all other fields. Use the model or its queryset
+with complete dictionaries for writes. Direct SQL writes can invalidate the
+image, source digest, read limits and derived summaries.
+
+Migration `0023_object_hdf5` keeps existing JSON readable. To convert old rows
+after upgrading the web service and upload workers, follow the
+[conversion and rollback procedure](docs/deployment/public-pilot.md#hdf5-storage).
+
 ## Hosted Deployment
 
 The pilot runs on Render with an external Supabase PostgreSQL database. See
@@ -1817,8 +1844,8 @@ and sharing selected results with other researchers. The current focus is a clea
 and usable research workflow, not a claim of FAIR certification or scientific
 validation.
 
-The application is built with Django, a Bootstrap interface, and a database JSON
-field for each data object. Development is maintained in
+The application uses Django, a Bootstrap interface and compressed HDF5 objects
+with JSON import and export. Development is maintained in
 [`JXRepo/database-manager-ui`](https://github.com/JXRepo/database-manager-ui).
 
 ## Disclaimer

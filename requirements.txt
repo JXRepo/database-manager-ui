@@ -12,6 +12,7 @@ django-debug-toolbar==4.4.6
 djangorestframework==3.15.2
 requests==2.33.0
 pandas==2.2.3
+h5py==3.16.0
 graphviz==0.20.3
 astor==0.8.1 
 jsonschema==4.26.0

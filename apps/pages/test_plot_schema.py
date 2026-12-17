@@ -107,7 +107,7 @@ class SchemaPlotTests(TestCase):
         response = self.client.get(reverse("mechanical_csv_export", args=[obj.pk]))
         self.assertEqual(response.status_code, 200)
         content = b"".join(response.streaming_content)
-        response.close()
+        self.assertTrue(response.closed)
         rows = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
         self.assertEqual([row[0] for row in rows[1:]], ["0", "1", "2", "3", "4"])
         for key, values in expected.items():

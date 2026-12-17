@@ -3,7 +3,7 @@ import json
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase, override_settings
+from django.test import Client, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils.html import escape
 
@@ -11,24 +11,18 @@ from .upload_test_data import valid_upload_object
 from .models import DataNotification, JSONData, RateLimitBucket
 
 
-class UploadProgressTests(TestCase):
+class UploadProgressTests(TransactionTestCase):
     """
     Keep streamed file progress aligned with validation and committed data
     """
 
-    @classmethod
-    def setUpTestData(cls):
-        """
-        Create isolated users and complete required metadata
-        """
-        cls.owner = User.objects.create_user(username="progress-owner")
-        cls.recipient = User.objects.create_user(username="progress-recipient")
-        cls.example = valid_upload_object()
-
     def setUp(self):
         """
-        Authenticate the owner for normal upload requests
+        Exercise stream disconnects without an enclosing test transaction
         """
+        self.owner = User.objects.create_user(username="progress-owner")
+        self.recipient = User.objects.create_user(username="progress-recipient")
+        self.example = valid_upload_object()
         self.client.force_login(self.owner)
 
     def _data(self, title, identifier=None):
@@ -110,7 +104,7 @@ class UploadProgressTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.streaming)
         self.assertEqual(response.headers["Content-Type"].split(";")[0], "application/x-ndjson")
-        self.addCleanup(response.close)
+        self.addCleanup(lambda: response.closed or response.close())
         for chunk in response.streaming_content:
             for line in chunk.splitlines():
                 if line.strip():

@@ -16,7 +16,7 @@
 - Carry a signed user-bound graph_context through selection filters, Clear, object Details/Graph, standalone graphs and copied links; restore group, group page, member page and current presentation, reject invalid continuation POSTs, and never expose another user's collection title
 - Collection JSON export streams accessible original records; temporary selection export rejects stale selections instead of silently exporting a partial set; collection image exports explicitly cover the current page and view
 - Collection graphs use internal scalar JSONData.collection_summary projections; refresh on data saves/bulk insertion, invalidate direct/bulk raw-data updates, and exclude stale projections from implicit deferred data saves. Apply current access rules before every summary read and keep original JSON/exports unchanged
-- Prewarm legacy summaries during deployment in restartable batches. Web fallback checks at most 25 missing records and 16 MiB of actual database JSON bytes with a one-second boundary check, shows real preparation progress without a partial graph, stops automatic requests on failure, and requires operator preparation for unknown/oversized records
+- Prewarm legacy summaries during deployment in restartable batches. Web fallback checks at most 25 missing records and 16 MiB of uncompressed source JSON with a one-second boundary check, shows real preparation progress without a partial graph, stops automatic requests on failure, and requires operator preparation for unknown/oversized records
 - Metadata-derived graph connections remain read only and use the shared metadata compatibility view; retain original JSON and exports and never infer scientific relationships
 
 ## Related data
@@ -109,7 +109,7 @@
 
 ## Study curves
 
-- Load study curves only on explicit opening for two to four fully authorized members; check actual database JSON bytes before reading raw arrays, cap each request at 16 MiB and 100,000 paired samples, and reject over-budget selections without partial curves
+- Load study curves only on explicit opening for two to four fully authorized members. Check uncompressed source JSON bytes before reading raw arrays, cap each request at 16 MiB and 100,000 paired samples, and reject over-budget selections without partial curves
 - Study curves preserve complete paired sample order, original indices, explicit units and unequal-tail counts; supplied equivalents remain authoritative, eligible calculated equivalents are labeled, and missing or conflicting sources remain explicit
 - Separate curve panels use their own labeled scales; optional overlay requires the same selected quantity/component and recognized equal units on both axes, uses shared scales, and never converts units, aligns samples, fits material properties or infers causality
 - Link curve focus to the record pin and settings column, preserve native selectors/source links and signed candidate/curve state, and keep uploaded JSON, object permissions and original exports unchanged
@@ -129,7 +129,7 @@
 - SavedStudyAnalysis stores a private collection's ordered two-to-four-record view state, title, notes, source digests and revision; it never stores raw JSON or grants access, and temporary selections must first be saved as a collection
 - Bound each collection to 100 analyses with 12 per list page, titles to 120 characters on one line, notes to 5,000 characters and validated scalar state to 16 KiB; retain map, candidate, detailed-filter, graph-page and curve open/presentation state
 - Analysis create/update/delete use POST, CSRF, signed collection scope, collection locks and current member access after ordered object locks; updates/deletes require matching revisions, with 409 retaining submitted text and valid selection
-- Source digest checks enforce 16 MiB of actual stored JSON before database hashing; opening rechecks the complete saved selection and reports accessible source changes without replacing the baseline or revealing inaccessible record IDs/titles
+- Check the 16 MiB uncompressed JSON limit before comparing source digests. Encoded objects record the source length and digest at write time. Measure legacy JSON in the database. Opening rechecks the complete saved selection and reports accessible source changes without replacing the baseline or revealing inaccessible record IDs/titles
 - Keep save controls compact and collapsed; preserve entered text after invalid or unconfirmed saves, never retry mutations automatically, protect actual unsaved name/notes on navigation, and keep deletion independent of source records
 - Enhanced view state refreshes signed navigation through the owner/session-bound read endpoint; preserve current state in forms and lazily created source links, reject invalid/repeated controls, bound tokens consistently for Unicode searches, and never let stale asynchronous responses replace newer state
 - Keep quick comparison labels explicit about model names and loading type/mode; deep difference previews show actual typed values and recorded source positions, without causal claims

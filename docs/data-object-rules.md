@@ -13,6 +13,7 @@
 - Unwrap singleton lists only at known scalar or object locations, including individual array entries; preserve genuine arrays and unknown metadata, never choose among multiple values, and check required emptiness after unwrapping
 - Wrapped identifiers and explicit sharing tokens use the same duplicate and access checks as bare values; retain existing wrappers when filling a blank identifier automatically
 - Preserve original JSON keys and values in storage and JSON export; use the shared metadata compatibility view for validation, search, summaries and plots
+- Store each new object as one lossless HDF5 image in its own database row, with only the identifier and title lookup in the SQL JSON column. Read full objects through `JSONData.data`. Keep legacy JSON readable until converted. Discard the uploaded file after processing and keep quota accounting based on compact JSON
 - Do not infer synonyms, move nested values to other parents, search arbitrary text for permission tokens, or silently choose between conflicting functional aliases
 - Maintain the internal identifier lookup digest for alternative field spellings; preserve identifier text and the final duplicate and quota checks
 - Missing required fields must produce clear user-facing error messages

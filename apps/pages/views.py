@@ -24,6 +24,9 @@ from django.utils import timezone
 from django.template.loader import render_to_string
 
 from .models import *
+from .object_hdf5 import ObjectStorageError
+from .object_storage import with_object_labels
+from .research_collections import accessible_objects
 from .forms import AccountSettingsForm, ORCIDAccountSetupForm, SignUpForm, JSONUploadForm
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 from apps.dyn_api.helpers import validate_json
@@ -1286,7 +1289,7 @@ def _iter_process_upload_file(owner, file_report, uploaded_file, object_depth,
     except UploadResourceLimitError as error:
         _add_upload_issue(file_report["issues"], error.category, str(error))
         return
-    except DatabaseError:
+    except (DatabaseError, ObjectStorageError):
         _add_upload_issue(file_report["issues"], "save_error", "The service could not save this file.")
         return
 
@@ -2005,7 +2008,7 @@ def fair_assistant_ask_view(request):
     if object_id:
         try:
             obj = (
-                JSONData.objects
+                accessible_objects(request.user)
                 .select_related("owner")
                 .prefetch_related("shared_users")
                 .get(pk=int(object_id))
@@ -2292,6 +2295,16 @@ def _find_share_user(identifier):
     return User.objects.filter(username__iexact=value).first()
 
 
+def _list_records(queryset):
+    """Read one authorized record at a time without retaining its decoded arrays"""
+    shares = JSONData.shared_users.through.objects.filter(jsondata_id=OuterRef("pk"))
+    rows = queryset.select_related("owner").defer("collection_summary").annotate(has_shared_users=Exists(shares))
+    for obj in rows.iterator(chunk_size=1):
+        yield obj
+        # A later explicit data access can reload the complete object.
+        obj.__dict__.pop("data", None)
+
+
 @login_required
 def json_data_list_view(request):
     """
@@ -2309,15 +2322,10 @@ def json_data_list_view(request):
     HttpResponse
         Owned records matching every selected dropdown.
     """
-    data_objects = (
-        JSONData.objects
-        .filter(owner=request.user)
-        .select_related("owner")
-        .prefetch_related("shared_users")
-        .order_by("-uploaded_at", "-pk")
+    data_objects = _list_records(
+        JSONData.objects.filter(owner=request.user).order_by("-uploaded_at", "-pk"),
     )
-    filtered = filter_my_data_objects(data_objects, request.GET)
-    prepared_objects = [_prepare_list_object(obj) for obj in filtered.pop("data_objects")]
+    filtered = filter_my_data_objects(data_objects, request.GET, prepare=_prepare_list_object)
 
     context = {
         **filtered,
@@ -2326,7 +2334,6 @@ def json_data_list_view(request):
         "page_heading": "My Data",
         "breadcrumb_label": "My Data",
         "card_title": "My Uploaded Data Objects",
-        "data_objects": prepared_objects,
         "empty_message": (
             "No data objects match these filters. Clear filters to see all your uploads."
             if filtered["has_active_filters"] else "No uploaded data found"
@@ -2423,26 +2430,25 @@ def _get_shared_with_me_objects(user):
         JSONData.objects
         .filter(shared_users=user, access_type="c")
         .exclude(owner=user)
-        .select_related("owner")
-        .prefetch_related("shared_users")
         .order_by("-uploaded_at")
     )
 
-    return [_prepare_list_object(obj) for obj in data_objects]
+    return [_prepare_list_object(obj) for obj in _list_records(data_objects)]
 
 
 def _get_share_events(user):
     """
     Return share events created by one user
     """
-    return (
+    return with_object_labels(
         DataNotification.objects
         .filter(
             actor=user,
             notification_type=DataNotification.TYPE_SHARED_DATA,
         )
         .select_related("recipient", "data_object", "data_object__owner")
-        .order_by("-created_at")
+        .order_by("-created_at"),
+        prefix="data_object__",
     )
 
 
@@ -2480,11 +2486,12 @@ def notification_list_view(request):
     """
     Display notifications for the signed-in user
     """
-    notifications = (
+    notifications = with_object_labels(
         DataNotification.objects
         .filter(recipient=request.user)
         .select_related("actor", "data_object", "data_object__owner")
-        .order_by("is_read", "-created_at")
+        .order_by("is_read", "-created_at"),
+        prefix="data_object__",
     )
 
     context = {
@@ -2501,7 +2508,7 @@ def notification_open_view(request, pk):
     Mark one notification read and open its data object
     """
     notification = get_object_or_404(
-        DataNotification.objects.select_related("data_object"),
+        DataNotification.objects.select_related("data_object").defer("data_object__data", "data_object__hdf5_payload"),
         pk=pk,
         recipient=request.user,
     )
@@ -2754,8 +2761,8 @@ def search_live_data_objects_view(request):
 
     objects = []
 
-    for obj in data_objects[:20]:
-        data = metadata_view(obj.data)
+    for obj in with_object_labels(data_objects)[:20]:
+        data = metadata_view(obj.object_labels)
         uploaded_at = timezone.localtime(obj.uploaded_at)
         display_name = _assistant_text(data.get("title")) or str(data.get("identifier") or "Object")
         identifier = str(data.get("identifier") or "")
@@ -2793,7 +2800,7 @@ def export_selected_search_results_view(request):
 
         try:
             obj = (
-                JSONData.objects
+                accessible_objects(request.user)
                 .select_related("owner")
                 .prefetch_related("shared_users")
                 .get(pk=object_id)
@@ -2822,7 +2829,7 @@ def json_data_export_view(request, pk):
     Export one accessible JSON data object
     """
     obj = get_object_or_404(
-        JSONData.objects.select_related("owner").prefetch_related("shared_users"),
+        accessible_objects(request.user).select_related("owner").prefetch_related("shared_users"),
         pk=pk,
     )
 
@@ -2933,7 +2940,7 @@ def mechanical_csv_export_view(request, pk):
     HttpResponse
         CSV attachment or detail page redirect with selection feedback.
     """
-    obj = get_object_or_404(JSONData.objects.select_related("owner"), pk=pk)
+    obj = get_object_or_404(accessible_objects(request.user).select_related("owner"), pk=pk)
     if not _user_can_access_object(obj, request.user):
         raise Http404("Data object not found")
     try:
@@ -4480,7 +4487,7 @@ def json_data_detail_view(request, pk):
         Detail page for an accessible record.
     """
     obj = get_object_or_404(
-        JSONData.objects.select_related("owner").prefetch_related("shared_users"),
+        accessible_objects(request.user).select_related("owner").prefetch_related("shared_users"),
         pk=pk,
     )
 
