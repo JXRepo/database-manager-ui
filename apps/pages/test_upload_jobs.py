@@ -107,6 +107,21 @@ class UploadJobTests(TransactionTestCase):
         job.refresh_from_db()
         return job
 
+    @override_settings(UPLOAD_SITE_QUOTA_BYTES=100_000)
+    def test_queued_file_cannot_commit_after_another_account_reaches_the_reserve(self):
+        data = self.data("Staged")
+        data["shared_with"] = [{"username": self.other.username}]
+        self.assertEqual(self.submit(data).status_code, 202)
+        JSONData.objects.create(owner=self.other, data={"identifier": "other-data"}, size_bytes=95_000)
+        job = self.process()
+        self.assertEqual(job.files[0]["status"], "failed")
+        self.assertIn("storage_limit", job.files[0]["issues"])
+        self.assertIn("paused", job.report_html)
+        self.assertFalse(JSONData.objects.filter(owner=self.owner).exists())
+        self.assertFalse(DataNotification.objects.exists())
+        self.assertFalse(staging_directory(job).exists())
+        self.assertEqual(self.client.get(reverse("upload_job", args=[job.pk])).status_code, 200)
+
     def test_conflicting_permissions_and_duplicate_keys_do_not_survive_staging(self):
         private = self.data("Private")
         ambiguous = self.data("Conflicting")

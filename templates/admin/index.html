@@ -1,0 +1,8 @@
+{% extends "admin/index.html" %}
+
+{% block content %}
+  {% if storage_level or storage_unavailable %}
+    <div class="col-12">{% include "includes/storage_alert.html" %}</div>
+  {% endif %}
+  {{ block.super }}
+{% endblock content %}

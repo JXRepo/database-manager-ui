@@ -46,6 +46,8 @@ class ProductionSettingsImportTests(SimpleTestCase):
                         "orcid_base_url": settings.ORCID_BASE_URL,
                         "secret_key": settings.SECRET_KEY,
                         "trusted_proxy_hops": settings.TRUSTED_PROXY_HOPS,
+                        "database_budget": settings.UPLOAD_DATABASE_CAPACITY_BYTES,
+                        "attempts": settings.PILOT_RATE_LIMITS["upload"],
                         "upload_limits": [
                             settings.PILOT_MAX_UPLOAD_FILE_BYTES, settings.PILOT_MAX_UPLOAD_REQUEST_BYTES,
                             settings.PILOT_MAX_USER_JSON_BYTES, settings.UPLOAD_STAGING_MAX_BYTES,
@@ -86,9 +88,11 @@ class ProductionSettingsImportTests(SimpleTestCase):
         result = self._import_settings(
             DEBUG="True", UPLOAD_MAX_FILE_MIB="25", UPLOAD_MAX_REQUEST_MIB="75",
             UPLOAD_USER_QUOTA_MIB="300", UPLOAD_STAGING_BUDGET_MIB="200",
+            UPLOAD_DATABASE_CAPACITY_BYTES="10000000000000",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["upload_limits"], [value * 1024**2 for value in (25, 75, 300, 200)])
+        self.assertEqual(json.loads(result.stdout)["database_budget"], 10_000_000_000_000)
 
     def test_render_and_other_hosts_share_upload_defaults_and_honor_overrides(self):
         production = dict(
@@ -107,12 +111,16 @@ class ProductionSettingsImportTests(SimpleTestCase):
             with self.subTest(settings=overrides):
                 result = self._import_settings(**{**production, **overrides})
                 self.assertEqual(result.returncode, 0, result.stderr)
-                sizes = json.loads(result.stdout)["upload_limits"]
-                self.assertEqual(sizes, [value * 1024**2 for value in (*expected, 5120, 512)])
+                config = json.loads(result.stdout)
+                self.assertEqual(config["upload_limits"], [value * 1024**2 for value in (*expected, 10240, 512)])
+                self.assertEqual(config["attempts"], {"limit": 30, "window_seconds": 3600})
+                self.assertEqual(config["database_budget"], None if config["debug"] else 500_000_000)
 
     def test_invalid_upload_limits_and_exposed_staging_paths_stop_startup(self):
         for values in (
             {"UPLOAD_MAX_FILE_MIB": "0"}, {"UPLOAD_USER_QUOTA_MIB": "1.5"},
+            {"UPLOAD_DATABASE_CAPACITY_BYTES": "0"}, {"UPLOAD_DATABASE_CAPACITY_BYTES": "ten"},
+            {"UPLOAD_DATABASE_CAPACITY_BYTES": str(2**63)},
             {"UPLOAD_MAX_REQUEST_MIB": "99"}, {"UPLOAD_STAGING_BUDGET_MIB": "20"},
             {"UPLOAD_STAGING_ROOT": str(self.project_root / "static" / "uploads")},
             {"UPLOAD_STAGING_ROOT": str(self.project_root / "staticfiles")},
@@ -398,3 +406,8 @@ class DeploymentReadinessTests(SimpleTestCase):
     @override_settings(DEFAULT_FROM_EMAIL="accounts@example.org", UPLOAD_SITE_QUOTA_BYTES=500 * 1024**2)
     def test_configured_services_need_no_live_connections_to_check(self):
         self.assertEqual(self.project_warnings("verify-full"), set())
+
+    @override_settings(DEFAULT_FROM_EMAIL="accounts@example.org", UPLOAD_SITE_QUOTA_BYTES=1024**3,
+                       UPLOAD_DATABASE_CAPACITY_IS_DEFAULT=True)
+    def test_pilot_database_budget_requires_explicit_review_for_deployment(self):
+        self.assertEqual(self.project_warnings("verify-full"), {"pages.W004"})

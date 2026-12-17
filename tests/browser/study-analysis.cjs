@@ -320,9 +320,29 @@ const {join} = require('node:path');
     assert.equal(await evaluate(`document.body.textContent.includes('SECRET')`),false);
     assert.deepEqual(await selected(),[],'Unavailable saved selection is not partially opened');
 
+    // Let the reader reach the source link before the saved curves finish loading.
+    const delay = await command('Page.addScriptToEvaluateOnNewDocument', {source:`(() => {
+      const request = window.fetch;
+      const gate = new Promise(resolve => { window.releaseCurves = resolve; });
+      window.fetch = async (...args) => {
+        const response = await request(...args);
+        const curves = document.querySelector('#study-curves');
+        if (curves && new URL(response.url).pathname === new URL(curves.dataset.endpoint, location.href).pathname) {
+          await gate;
+        }
+        return response;
+      };
+    })()`});
     await redirected(savedOpen);
+    await command('Page.removeScriptToEvaluateOnNewDocument', delay);
     await queryField('stress_11');
-    const source = await evaluate(`document.querySelector('[data-parameter-source]').href`);
+    await evaluate(`document.querySelector('[data-parameter-source]').scrollIntoView({block:'center',behavior:'instant'})`);
+    const sourceTop = `document.querySelector('[data-parameter-source]').getBoundingClientRect().top`;
+    const beforeCurves = await evaluate(sourceTop);
+    await evaluate('window.releaseCurves()');
+    await until(`document.querySelector('#study-curves').dataset.loaded === 'true'`);
+    assert.ok(Math.abs(await evaluate(sourceTop) - beforeCurves) < 2,
+      'Loading curves above the parameter table must keep the source link in place');
     await click('[data-parameter-source]');
     await until(`document.readyState === 'complete' && !!document.querySelector('#graph-return-context')`);
     const returned = await evaluate(`document.querySelector('#graph-return-context').href`);

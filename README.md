@@ -123,19 +123,26 @@ and your current personal usage. See [operator controls](docs/deployment/public-
 
 | Item | Limit |
 | --- | --- |
-| JSON files per upload submission | 5 |
+| JSON files per upload submission | 20 |
 | Size of each file | 100 MiB |
 | Combined file size per submission | 250 MiB |
 | Data objects per submission | 1,000 |
 | JSON container depth | 100 |
-| Uncompressed JSON per user | 5 GiB |
-| Upload attempts per user | 20 per hourly window |
+| Compact JSON per user before compression | 10 GiB |
+| Upload attempts per user | 30 per hourly window |
 
 One MiB is 1,048,576 bytes; one GiB is 1,024 MiB.
 The per-user storage quota counts each object's compact UTF-8 JSON before HDF5
 compression. It applies to currently stored data, independently of the size and
 formatting of the uploaded files. Deleting your records frees your personal quota. Failed
 upload submissions also count toward the upload rate limit.
+
+Your allowance does not reserve space on the server. At 70% of a site budget
+the platform alerts administrators. At 90% it pauses uploads for accounts
+created from that point onward. At 95% it pauses all uploads. Registration
+with email verification, browsing and authorized downloads remain available
+when their services are working. After capacity recovers, reopen Upload to
+see whether your account can upload again.
 
 For large batches, prepare smaller files locally with the project interpreter.
 The optional splitter targets the smaller of 24 MiB and the configured file
@@ -150,7 +157,7 @@ python manage.py split_upload /private/source.json --output-dir /private/parts -
 The destination must be new. Each complete object stays together. The command
 preserves the original JSON tokens inside the objects and does not upload
 anything. The server still validates the schema, users, identifiers and limits.
-Check sharing in every part. Submit up to five files together within the
+Check sharing in every part. Submit up to 20 files together within the
 combined file and object limits. Each part is
 an independent save unit. An individual object too large for a part requires
 a higher limit on a host with sufficient capacity.

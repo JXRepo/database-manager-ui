@@ -222,6 +222,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.pages.context_processors.shared_data_notifications",
+                "apps.pages.context_processors.storage_notices",
                 "apps.pages.getting_started.getting_started_context",
             ],
         },
@@ -329,22 +330,22 @@ PILOT_RATE_LIMITS = {
     "verify_email_address": {"limit": 3, "window_seconds": 3600},
     "verify_email_code": {"limit": 5, "window_seconds": 600},
     "orcid_start": {"limit": 20, "window_seconds": 3600},
-    "upload": {"limit": 20, "window_seconds": 3600},
+    "upload": {"limit": 30, "window_seconds": 3600},
 }
 
 
-def _upload_bytes(name, default_mib):
-    """Read positive whole MiB values without silently disabling a safety limit"""
+def _upload_bytes(name, default, *, unit=1024**2):
+    """Read whole positive storage budgets in MiB or exact bytes"""
     value = os.getenv(name)
     if value is None:
-        return None if default_mib is None else default_mib * 1024**2
+        return None if default is None else default * unit
     try:
         size = int(value)
     except ValueError:
         size = 0
-    if size <= 0 or size > (2**63 - 1) // 1024**2:
-        raise ImproperlyConfigured(f"{name} must be a positive whole number of MiB.")
-    return size * 1024**2
+    if size <= 0 or size > (2**63 - 1) // unit:
+        raise ImproperlyConfigured(f"{name} must be a positive whole number within the supported range.")
+    return size * unit
 
 
 def _private_staging_root():
@@ -369,13 +370,18 @@ def _private_staging_root():
 # Allow a full bulk selection plus CSRF, filters and submit fields.
 MAX_BULK_OBJECTS = 1000
 DATA_UPLOAD_MAX_NUMBER_FIELDS = MAX_BULK_OBJECTS + 100
-PILOT_MAX_UPLOAD_FILES = 5
+PILOT_MAX_UPLOAD_FILES = 20
 PILOT_MAX_UPLOAD_FILE_BYTES = _upload_bytes("UPLOAD_MAX_FILE_MIB", 100)
 PILOT_MAX_UPLOAD_REQUEST_BYTES = _upload_bytes("UPLOAD_MAX_REQUEST_MIB", 250)
 PILOT_MAX_UPLOAD_OBJECTS = 1000
 PILOT_MAX_JSON_DEPTH = 100
-PILOT_MAX_USER_JSON_BYTES = _upload_bytes("UPLOAD_USER_QUOTA_MIB", 5120)
+PILOT_MAX_USER_JSON_BYTES = _upload_bytes("UPLOAD_USER_QUOTA_MIB", 10240)
 UPLOAD_SITE_QUOTA_BYTES = _upload_bytes("UPLOAD_SITE_QUOTA_MIB", None)
+# Use the pilot database budget until IT confirms a larger allocation.
+UPLOAD_DATABASE_CAPACITY_IS_DEFAULT = not DEBUG and "UPLOAD_DATABASE_CAPACITY_BYTES" not in os.environ
+UPLOAD_DATABASE_CAPACITY_BYTES = _upload_bytes(
+    "UPLOAD_DATABASE_CAPACITY_BYTES", None if DEBUG else 500_000_000, unit=1,
+)
 
 UPLOAD_INSTANCE_ID = os.getenv("UPLOAD_INSTANCE_ID", "")
 UPLOAD_STAGING_ROOT = _private_staging_root()

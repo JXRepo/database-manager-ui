@@ -1,5 +1,30 @@
-from .models import DataNotification
+from django.db import DatabaseError
+
+from .models import DataNotification, UploadCapacityState
 from .object_storage import with_object_labels
+from .upload_capacity import UNAVAILABLE, capacity_enabled, check_capacity
+
+
+def storage_notices(request):
+    """Keep operator thresholds private and show the upload decision to its owner"""
+    user = getattr(request, "user", None)
+    if not capacity_enabled() or not user or not user.is_authenticated:
+        return {}
+    page = getattr(getattr(request, "resolver_match", None), "view_name", None)
+    notices = {}
+    if page == "upload_json" or (user.is_superuser and page == "admin:index"):
+        reading = check_capacity()
+        notices["upload_pause"] = UNAVAILABLE if reading is None else reading.pause_for(user)
+        if user.is_superuser:
+            notices["storage_level"] = reading.level if reading else None
+            notices["storage_budgets"] = reading.budgets if reading else ()
+            notices["storage_unavailable"] = reading is None
+    elif user.is_superuser:
+        try:
+            notices["storage_level"] = UploadCapacityState.objects.values_list("level", flat=True).first()
+        except DatabaseError:
+            notices["storage_unavailable"] = True
+    return notices
 
 
 def shared_data_notifications(request):

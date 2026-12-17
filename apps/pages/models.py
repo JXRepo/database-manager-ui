@@ -414,6 +414,14 @@ class RecoveryDispatch(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class UploadCapacityState(models.Model):
+    """Keep the current site warning and the start of the active restriction"""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    level = models.PositiveSmallIntegerField(default=0, editable=False)
+    restricted_since = models.DateTimeField(null=True, editable=False)
+
+
 class UploadWorkerInstance(models.Model):
     """
     Identify one running web service and its upload worker

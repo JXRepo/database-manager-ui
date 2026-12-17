@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from apps.pages.models import UploadWorkerInstance
 from apps.pages.recovery_dispatch import deliver_next, run_recovery_worker
+from apps.pages.upload_capacity import check_capacity
 from apps.pages.upload_jobs import claim_upload_job, cleanup_upload_jobs, process_upload_job
 
 
@@ -96,8 +97,12 @@ class Command(BaseCommand):
             recovery_thread.start()
         try:
             last_cleanup = 0
+            next_capacity_check = 0
             while not stopping.is_set():
                 close_old_connections()
+                if time.monotonic() >= next_capacity_check:
+                    check_capacity()
+                    next_capacity_check = time.monotonic() + 60
                 if time.monotonic() - last_cleanup >= 30:
                     cleanup_upload_jobs(instance_id)
                     last_cleanup = time.monotonic()

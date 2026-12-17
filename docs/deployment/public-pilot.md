@@ -62,7 +62,8 @@ requirements before reopening. Never rely on reverting the Git revision alone.
 
 ## Upload capacity
 
-Configure these positive whole MiB values on the web service and its worker.
+Configure positive whole values on the web service and its worker. Settings
+ending in `_MIB` use MiB. The database budget uses exact bytes.
 The file limit must fit within the request limit and the request limit within
 the staging budget. Restart both processes together after changing settings.
 
@@ -71,11 +72,12 @@ the staging budget. Restart both processes together after changing settings.
 | `UPLOAD_MAX_FILE_MIB` | 100 | One original file |
 | `UPLOAD_MAX_REQUEST_MIB` | 250 | Sum of submitted files |
 | `UPLOAD_STAGING_BUDGET_MIB` | 512 | Temporary staged files per service instance |
-| `UPLOAD_USER_QUOTA_MIB` | 5120 | Compact JSON currently owned by one account |
+| `UPLOAD_USER_QUOTA_MIB` | 10240 | Compact JSON currently owned by one account |
 | `UPLOAD_SITE_QUOTA_MIB` | Unset | Compact JSON across all accounts |
+| `UPLOAD_DATABASE_CAPACITY_BYTES` | 500000000 in production, unset during local development | Space allocated to the connected database |
 
-The application also checks five files, 1,000 objects per submission, a maximum
-depth of 100 and 20 upload attempts per account per hourly window. Set a body
+The application also checks 20 files, 1,000 objects per submission, a maximum
+depth of 100 and 30 upload attempts per account per hourly window. Set a body
 limit at the trusted reverse proxy and allow the same extra 1 MiB for multipart
 headers as the application. Check the proxy chain, request timeout, temporary
 disk and memory under concurrent load. A single worker still shares the host
@@ -90,13 +92,54 @@ uploading each batch. Each part is a separate transaction. The tool preserves
 complete objects and cannot split a single large record. Never place parts
 under public files or in Git.
 
-The two quotas use logical JSON sizes. Monitor actual PostgreSQL usage, indexes,
-WAL, temporary space, growth and backup sizes separately. Set alerts and a
-conservative site quota **before** accepting uploads. Reserve space for
-registration, recovery and operations during a capacity incident. Recheck
-growth with realistic records after migration. A network share alone does not
-move PostgreSQL rows. Agree with IT on database hosting, managed volumes,
-encryption, backup storage and restore objectives before using a larger volume.
+### Storage warnings and upload pauses
+
+Set `UPLOAD_DATABASE_CAPACITY_BYTES` to the usable allocation for this database.
+The 500 MB production fallback is a pilot budget. Confirm the provider's limit
+and any space shared with other projects. If IT allocates a dedicated 10 TB
+to this database after allowing for other uses, set the value to
+`10000000000000`. If the allocation includes backups or other services,
+deduct their space first. A network share alone does not move PostgreSQL rows.
+
+The database check uses [PostgreSQL database size](https://www.postgresql.org/docs/current/functions-admin.html#FUNCTIONS-ADMIN-DBOBJECT)
+including tables and indexes. The optional site quota separately counts
+compact JSON before compression. The stricter of the two controls uploads.
+The personal allowance does not reserve any part of either budget.
+
+| Highest usage | Effect |
+| --- | --- |
+| Below 70% | Normal uploads |
+| 70% to below 90% | Warn superusers in the navigation, Upload and admin dashboard. Request more storage |
+| 90% to below 95% | Also pause uploads for accounts created since this restriction began |
+| 95% or more | Pause uploads for everyone, including superusers |
+
+The worker checks on startup and about once a minute while idle. The site also
+checks before creating an account and before accepting uploads. A database row
+keeps the original 90% cutoff across restarts and escalation to 95%. Falling
+below 95% restores uploads to earlier accounts. Once all budgets fall below
+90%, the cutoff clears. The next restriction starts a new period. Each change
+of warning level generates a log entry after commit. No alert email is sent.
+
+Run `python manage.py check_upload_capacity` to read current usage and limits
+without changing the cutoff or exposing research data. The optional logical
+quota sums stored sizes across the database. Check query time on large sites.
+If the measurement fails, the platform pauses uploads. Registration still
+requires email verification. Sign in, browsing, permitted downloads, deletion
+and upload status checks keep their usual access rules.
+
+Before saving each file, the server uses its compact JSON size to estimate
+whether it would exceed the 95% boundary. A large file can therefore be refused
+even if compression would make it fit. The server rechecks measured usage in
+the transaction before commit and rolls back an overrun with its grants and
+notifications. Earlier committed files remain saved.
+
+Monitor the actual volume, WAL, temporary space, provider limits and backups
+separately. The application cannot reserve disk blocks or prevent database
+growth by other processes. PostgreSQL may reuse space internally after a
+deletion or rollback without shrinking its files. If uploads remain paused,
+inspect database usage and confirm capacity with IT before raising a limit.
+Review [Supabase disk and database limits](https://supabase.com/docs/guides/platform/database-size)
+when using the pilot host.
 
 ## Background Uploads
 
@@ -195,6 +238,7 @@ Keep these generated or manually entered only in Render:
 | `DB_NAME` | `postgres` |
 | `DB_USERNAME` | `postgres.<supabase-project-reference>` |
 | `DB_PASS` | Supabase database password |
+| `UPLOAD_DATABASE_CAPACITY_BYTES` | Confirmed usable bytes for the connected database. See [storage warnings and upload pauses](#storage-warnings-and-upload-pauses) |
 | `ORCID_CLIENT_ID` | ORCID developer application client ID |
 | `ORCID_CLIENT_SECRET` | ORCID developer application client secret |
 | `ORCID_REDIRECT_URI` | `https://<render-public-host>/settings/orcid/callback/` |
@@ -402,8 +446,9 @@ Do not add any public bootstrap route for administrator creation.
 ## Readiness and restore checks
 
 Run `python manage.py check --deploy` with the production configuration in a
-trusted shell. Address `pages.W001` (email), `pages.W002` (database identity)
-and `pages.W003` (site quota). These are configuration checks. They do not
+trusted shell. Address `pages.W001` (email), `pages.W002` (database identity),
+`pages.W003` (logical site quota) and `pages.W004` (default database budget).
+These are configuration checks. They do not
 send a message, authenticate to the database or measure free capacity. Review
 Django's HSTS warnings for the actual domain with IT before applying a policy
 to all subdomains or enabling preload.
@@ -516,7 +561,9 @@ Before allowing external users, use approved test accounts on the target host.
    charts and collection behavior as owner, recipient and unrelated user.
    Remove a grant, make a public object private and repeat checks from old links.
 5. Exercise a rejected batch, duplicate identifiers, quotas, worker interruption
-   and report cleanup in staging. Measure memory and database headroom.
+   and report cleanup in staging. Measure memory and database headroom. In an
+   isolated copy, vary the configured budget to exercise each threshold and
+   recovery. Verify access for accounts created before and during the pause.
 6. Redeploy in a planned window. Verify accounts, ownership, revocations and
    data persistence again. Record results separately from Git push status.
 

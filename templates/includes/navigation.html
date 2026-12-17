@@ -39,6 +39,14 @@
       <div class="ms-auto">
         <ul class="list-unstyled">
           {% if request.user.is_authenticated %}
+          {% if storage_level or storage_unavailable %}
+          <li class="pc-h-item">
+            <a class="badge {% if storage_level == 70 %}bg-warning text-dark{% else %}bg-danger{% endif %}"
+               href="{% url 'upload_json' %}" role="alert">
+              {% if storage_unavailable %}Storage check unavailable{% else %}Storage ≥ {{ storage_level }}% · Request more storage{% endif %}
+            </a>
+          </li>
+          {% endif %}
           <li class="pc-h-item">
             <a href="{% url 'getting_started' %}" class="pc-head-link" data-open-quick-start aria-label="Quick start" title="Quick start">
               <i data-feather="help-circle" aria-hidden="true"></i>

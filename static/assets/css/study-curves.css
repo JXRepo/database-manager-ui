@@ -1,4 +1,6 @@
 .study-curves { border-top: 1px solid var(--study-line); background: #fff; }
+/* Keep the table below in place when saved curves load above the reader. */
+.study-curves[open]:not(:focus-within) { overflow-anchor: none; }
 .study-curves > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 18px; padding: 12px 18px; color: var(--study-ink); font-size: 13px; font-weight: 600; cursor: pointer; }
 .study-curves > summary::before { content: "▸"; color: var(--study-teal); }
 .study-curves[open] > summary::before { content: "▾"; }

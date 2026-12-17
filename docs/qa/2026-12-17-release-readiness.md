@@ -118,10 +118,11 @@ proxy with the web process, model, email and database active.
 Render and other installations use the same configurable defaults of 100 MiB
 per file and 250 MiB per batch. The optional local splitter produced the
 24 MiB parts used in the measurements above.
-Keep five files, 1,000 objects, depth 100 and 20 hourly attempts per account
-during the pilot. Review shared campus IP limits before group onboarding.
-The 5 GiB logical user allowance is independent of physical space. Set
-`UPLOAD_SITE_QUOTA_MIB` after measuring headroom on the actual host.
+The defaults allow 20 files, 1,000 objects, depth 100 and 30 hourly attempts
+per account. Review shared campus IP limits before group onboarding.
+The 10 GiB personal allowance counts compact JSON before compression. It does
+not reserve physical space. Confirm the database allocation with IT and review
+[storage warnings and upload pauses](../deployment/public-pilot.md#storage-warnings-and-upload-pauses).
 
 For a separate boundary check, 212 records from the 305 object sample were
 grouped into three JSON files. Trailing whitespace brought them to exactly
@@ -138,6 +139,41 @@ from 493.1 MiB to 393.6 MiB. Per object quota accounting was unchanged.
 Measure the web process, worker and proxy together under concurrent load on
 each host before relying on maximum size uploads.
 
+### Capacity rehearsal
+
+The boundary tests accepted 20 files containing 1,000 objects in total and
+rejected a submission with 21 files. Tests used recorded byte counts to check
+the 10 GiB allowance and a single extra byte. The hourly limit admitted 30
+attempts and rejected the next one.
+
+Another PostgreSQL run used the same 212 objects across 20 files, including
+two files of exactly 100 MiB, at the 250 MiB batch limit. With both site
+budgets active the worker saved every object. The stored JSON values and key
+order matched the inputs. The first and last JSON exports matched as well. HDF5 payloads
+used 78.275 MiB and the database grew by 83.613 MiB. Peak worker memory was
+393.3 MiB. Adding a file or one byte over the batch limit prevented staging.
+An extra byte on one maximum size file caused that file to fail with no
+objects saved or staged files left behind.
+
+An isolated PostgreSQL rehearsal measured the actual database size while
+varying the configured budget. At 76% the operator saw a warning. At 91%
+earlier accounts could still upload. At 97% all uploads stopped, including
+a job already waiting for the worker. Test inboxes confirmed registration at
+both restricted levels. The owner could still download a private record and
+an unrelated account could not. The original signup cutoff survived a database
+reconnection and a worker restart. Returning to 91% and then 83% restored the
+two groups in turn. All 24 saved objects passed the HDF5 storage audit.
+The final 10 TB setting simulated a larger allocation on a small database.
+
+Separate tests checked simultaneous attempts to use the last available space,
+registration before the next worker poll, a failed usage check, and rollback
+of a file and its sharing notifications after unexpected database growth.
+Sixteen PostgreSQL connections made 128 checks over eight rounds. They agreed
+on the signup cutoff, and each change of level triggered a single alert.
+Simulated first ORCID logins with a test inbox followed the same restrictions.
+Desktop Chrome checks covered the warning, disabled upload controls and
+administration dashboard at 1280, 1440 and 1920 pixels.
+
 ## Recovery rehearsal
 
 A local PostgreSQL custom archive was restored into a separate empty database.
@@ -149,6 +185,12 @@ collection checks, verification of all 4,096 samples per test curve, and
 confirmation of the saved recovery email state. Recovered sessions and pending
 recovery messages were cleared only in the isolated copy.
 
+A second disposable database started with the previous release `c24fba6`.
+After applying migration 0027, all four HDF5 payloads, grants and account
+records passed the same checks. Repeating the 16 download decisions with
+all uploads paused at 96% gave the same results. This rehearsal used
+synthetic records and no hosted credentials.
+
 ## Verification
 
 Run the [local checks](../../README.md#verification) and repeat the suite using
@@ -158,23 +200,20 @@ password recovery and sign in also ran with JavaScript disabled.
 
 | Full release review | Passed | Skipped | Failed |
 | --- | ---: | ---: | ---: |
-| Django with local PostgreSQL | 1,422 | 0 | 0 |
-| Django with SQLite | 1,404 | 18 | 0 |
-| JavaScript with Node and Chrome | 167 | 0 | 0 |
+| Django with local PostgreSQL | 1,441 | 0 | 0 |
+| Django with SQLite | 1,422 | 19 | 0 |
+| JavaScript with Node and Chrome | 169 | 0 | 0 |
 
-All browser checks ran. The 18 cases requiring database capabilities absent
+All browser checks ran. The 19 cases requiring database capabilities absent
 from SQLite ran in the PostgreSQL suite.
-
-After aligning the upload defaults and removing the redundant JSON copy,
-451 related Django tests passed on PostgreSQL. SQLite passed 450 and skipped
-the concurrent worker claim test. All 167 JavaScript tests passed.
 
 **Additional checks**
 * `pip check`, `manage.py check`, `makemigrations --check --dry-run` and
-  `migrate --check` passed. Local SQLite applied migrations 0024 through 0026.
+  `migrate --check` passed. Local SQLite applied migrations 0024 through 0027.
 * Static collection in an empty directory produced 351 files. A synthetic
-  production settings check with no database connection confirmed that missing
-  mail, database identity checks and a site quota produce distinct warnings.
+  production settings check with no database connection confirmed distinct
+  warnings for missing mail, database identity checks, the optional logical
+  quota and use of the default database budget.
   With those settings supplied, Django retained `security.W005` and
   `security.W021`. IT must decide HSTS scope and preload for the chosen domain.
 * The published package metadata review covered 66 installed dependencies.
@@ -185,6 +224,15 @@ the concurrent worker claim test. All 167 JavaScript tests passed.
 
 ### Regression checks during the review
 
+* A signup could finish between a change in storage usage and the next
+  worker check. Account creation now refreshes the restriction before setting
+  the join timestamp. A test registers an account in this interval.
+* `test_saved_analysis_and_difference_navigation` exposed a source link moving
+  out of view when saved curves loaded above it. A delayed response reproduced
+  a shift of 573 pixels. The curve panel now leaves browser scroll anchoring
+  to the visible table while the reader is working there. The test holds the
+  response until the link is in view and checks its position before clicking.
+  The measured shift was under one pixel at all three desktop widths.
 * `test_current_schema_example_has_direct_fields_and_unchanged_download` and
   `test_detail_and_download_keep_access_rules_and_original_json` caught a
   change in single download formatting. Restored the original JSON layout.

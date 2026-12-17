@@ -1,0 +1,9 @@
+{% if storage_unavailable %}
+  <div class="alert alert-danger" role="alert">Uploads are temporarily unavailable. Check the database connection and storage budget.</div>
+{% elif storage_level %}
+  <div class="alert alert-warning" role="alert">
+    <strong>{% for budget in storage_budgets %}{{ budget.label }} {{ budget.percent }}%{% if not forloop.last %} · {% endif %}{% endfor %}.</strong>
+    Request more storage and check database usage with IT.
+    {% if storage_level == 95 %}Uploads are paused for all accounts.{% elif storage_level == 90 %}Uploads are paused for new accounts.{% endif %}
+  </div>
+{% endif %}

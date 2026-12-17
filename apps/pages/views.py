@@ -110,7 +110,7 @@ UPLOAD_ISSUE_CATEGORIES = (
     ("public_share_username", "Usernames in public data", 'Remove username from shared_with when access_type is "all".'),
     ("unknown_share_user", "Unknown shared users", "Use an existing platform username."),
     ("self_share", "Invalid share targets", "Remove your own username from shared_with."),
-    ("storage_limit", "Storage limit", "Free up storage or upload less data."),
+    ("storage_limit", "Storage limit", "Check your quota and current site availability."),
     ("save_error", "File could not be saved", "Try uploading this file again."),
 )
 MECHANICAL_BC_VERTICES = (

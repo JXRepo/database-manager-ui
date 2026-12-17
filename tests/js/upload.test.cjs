@@ -64,7 +64,7 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     if (profile) rmSync(profile, {recursive: true, force: true});
   });
 
-  async function page(t, limits = false) {
+  async function page(t, limits = false, paused = false) {
     const {targetId} = await send('Target.createTarget', {url: 'about:blank'});
     const {sessionId} = await send('Target.attachToTarget', {targetId, flatten: true});
     t.after(() => send('Target.closeTarget', {targetId}));
@@ -119,6 +119,7 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
       window.submit = () => document.getElementById('uploadForm').dispatchEvent(
         new Event('submit', {bubbles: true, cancelable: true}));
     `);
+    if (paused) await evaluate("uploadForm.querySelector('fieldset').disabled = true");
     if (limits) await evaluate(`Object.assign(uploadForm.dataset, {
       maxFileBytes: '3', maxRequestBytes: '6', fileLimit: '3 bytes', requestLimit: '6 bytes'
     })`);
@@ -316,11 +317,21 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     });
   }
 
-  for (const [code, message] of [[400, 'Too many data objects.'], [403, 'Reload this page'], [413, 'too large'], [429, 'Too many upload attempts'], [503, 'temporarily unavailable']]) {
+  test('a storage pause prevents drag and drop and form submissions', async t => {
+    const evaluate = await page(t, false, true);
+    const result = await evaluate(`dropFiles(['sample.json']); ({
+      sent: submit(), disabled: uploadButton.matches(':disabled'),
+      selected: document.getElementById('file-input').files.length, requests: requests.length
+    })`);
+    assert.deepEqual(result, {sent: false, disabled: true, selected: 0, requests: 0});
+  });
+
+  for (const [code, message] of [[400, 'Too many data objects.'], [403, 'Reload this page'], [409, 'Uploads are paused'], [413, 'too large'], [429, 'Too many upload attempts'], [503, 'temporarily unavailable']]) {
     test(`HTTP ${code} gives clear guidance without displaying an error page`, async t => {
       const evaluate = await page(t);
-      const result = await evaluate(`responseOverride = new Response(${JSON.stringify(code === 400 ? JSON.stringify({error: message}) : '<script>alert(1)</script>')},
-        {status:${code},headers:{'Content-Type':${JSON.stringify(code === 400 ? 'application/json' : 'text/html')}}});
+      const jsonError = [400, 409].includes(code);
+      const result = await evaluate(`responseOverride = new Response(${JSON.stringify(jsonError ? JSON.stringify({error: message}) : '<script>alert(1)</script>')},
+        {status:${code},headers:{'Content-Type':${JSON.stringify(jsonError ? 'application/json' : 'text/html')}}});
         selectFiles(['one.json']); submit(); waitForIdle().then(() => ({message:uploadStatus.textContent,rows:rowStates(),
           scripts:document.getElementById('upload-results').querySelectorAll('script').length,requests:requests.length}))`);
       assert.ok(result.message.includes(message), result.message);
@@ -398,21 +409,24 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     assert.deepEqual(both.names, ['large.json', 'small.json']);
   });
 
-  test('file selection still enforces five files and renders filenames only as text', async t => {
+  test('file selection enforces the twenty file default and renders filenames only as text', async t => {
     const evaluate = await page(t);
     const result = await evaluate(`selectFiles(['<img src=x onerror=alert(1)>.json', 'second.json']);
       (() => {
         const names = [...document.querySelectorAll('.selected-file-name')].map(e => e.textContent);
         const dangerousNodes = document.getElementById('file-text').querySelectorAll('img,script,svg').length;
-        selectFiles(Array.from({length: 6}, (_, index) => index + '.json'));
-        return {names, dangerousNodes, count: document.getElementById('file-input').files.length,
+        selectFiles(Array.from({length: 20}, (_, index) => index + '.json'));
+        const accepted = document.getElementById('file-input').files.length;
+        selectFiles(Array.from({length: 21}, (_, index) => index + '.json'));
+        return {names, dangerousNodes, accepted, count: document.getElementById('file-input').files.length,
           disabled: uploadButton.disabled, alerts: window.alerts};
       })()`);
     assert.deepEqual(result.names, ['<img src=x onerror=alert(1)>.json', 'second.json']);
     assert.equal(result.dangerousNodes, 0);
+    assert.equal(result.accepted, 20);
     assert.equal(result.count, 0);
     assert.equal(result.disabled, false);
-    assert.deepEqual(result.alerts, ['You can upload up to 5 JSON files at once.']);
+    assert.deepEqual(result.alerts, ['You can upload up to 20 JSON files at once.']);
   });
 
   test('drag and drop keeps JSON filtering, multi selection and clear behavior', async t => {
@@ -425,12 +439,12 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
         const cleared = input.files.length === 0;
         dropFiles(['ignore.txt']);
         const rejected = input.files.length === 0;
-        dropFiles(Array.from({length: 6}, (_, index) => index + '.json'));
+        dropFiles(Array.from({length: 21}, (_, index) => index + '.json'));
         return {names, cleared, rejected, count: input.files.length, alerts: window.alerts};
       })()`);
     assert.deepEqual(result, {
       names: ['first.JSON', 'second.json'], cleared: true, rejected: true, count: 0,
-      alerts: ['Please drop JSON files only.', 'You can upload up to 5 JSON files at once.'],
+      alerts: ['Please drop JSON files only.', 'You can upload up to 20 JSON files at once.'],
     });
   });
 });

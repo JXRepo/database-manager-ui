@@ -247,8 +247,8 @@ def _answer(topic_id, has_object):
             f"Your allowance is {settings.PILOT_MAX_USER_JSON_BYTES / 1024**3:g} GiB of currently stored JSON. "
             "It counts compact UTF-8 JSON including generated identifiers, not the original file's byte size. "
             "It is not a monthly allowance. Deleting your own objects frees your quota; keep a JSON backup first. "
-            "There is no quota expansion request feature. A personal allowance does not guarantee free space "
-            "or memory on the shared hosting service."
+            "There is no quota expansion request feature. When site storage runs low, uploads can pause "
+            "for new accounts or everyone. You can still browse and download data you can access."
         )
     elif topic_id == "upload.rate":
         policy = settings.PILOT_RATE_LIMITS["upload"]

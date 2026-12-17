@@ -19,6 +19,7 @@ from apps.dyn_api.metadata_compat import field_value, identifier_lookup, matched
 
 from .models import DataNotification, JSONData
 from .notifications import build_shared_data_notification_message
+from .upload_capacity import NO_ROOM, UNAVAILABLE, check_capacity
 
 INVALID_UNICODE_UPLOAD_MESSAGE = "Uploaded JSON contains invalid Unicode text."
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
@@ -418,11 +419,15 @@ def iter_save_prepared_json_data(owner, objects):
                 "Upload quota exceeded. Delete existing data before uploading more."
             )
 
-        if settings.UPLOAD_SITE_QUOTA_BYTES is not None:
-            # The global upload lock also serializes this optional pilot budget.
-            site_usage = JSONData.objects.aggregate(total=Sum("size_bytes"))["total"] or 0
-            if site_usage + incoming_size > settings.UPLOAD_SITE_QUOTA_BYTES:
-                raise UploadQuotaExceeded("This file exceeds the site storage limit. Contact the platform team.")
+        # A queued file can arrive at a different storage level than when it was staged.
+        capacity = check_capacity()
+        if capacity is None:
+            raise UploadQuotaExceeded(UNAVAILABLE)
+        paused = capacity.pause_for(locked_owner)
+        if paused:
+            raise UploadQuotaExceeded(paused)
+        if capacity.over_reserve(incoming_size):
+            raise UploadQuotaExceeded(NO_ROOM)
 
         saved_objects = []
 
@@ -459,5 +464,13 @@ def iter_save_prepared_json_data(owner, objects):
 
             saved_objects.append(data_object)
             yield "saving", len(saved_objects), len(objects)
+
+        # HDF5, indexes and grants can grow by more than the compact JSON estimate.
+        if capacity.budgets:
+            after = check_capacity()
+            if after is None:
+                raise UploadQuotaExceeded(UNAVAILABLE)
+            if after.over_reserve():
+                raise UploadQuotaExceeded(NO_ROOM)
 
         return saved_objects

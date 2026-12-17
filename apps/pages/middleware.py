@@ -10,6 +10,7 @@ from django.utils.deprecation import MiddlewareMixin
 
 from .models import AccountProfile
 from .object_hdf5 import ObjectStorageError
+from .upload_capacity import upload_pause
 
 
 class BrowserPrivacyMiddleware(MiddlewareMixin):
@@ -59,6 +60,12 @@ class UploadRequestLimitsMiddleware(MiddlewareMixin):
         if length < 0:
             return HttpResponse("Invalid request size.", status=400)
         if maximum is None or length <= maximum:
+            if route in {"upload_json", "upload_jobs"}:
+                reason = upload_pause(request.user)
+                if reason:
+                    if route == "upload_jobs" or request.headers.get("Accept") == "application/x-ndjson":
+                        return JsonResponse({"error": reason}, status=409)
+                    return redirect("upload_json")
             return None
         error = "This submission is too large. Send fewer or smaller files."
         if route == "upload_jobs" or request.headers.get("Accept") == "application/x-ndjson":

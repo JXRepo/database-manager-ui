@@ -24,6 +24,12 @@ class UploadLimitsDisplayTests(SimpleTestCase):
         html = render_to_string("pages/upload.html", {"form": JSONUploadForm()})
         return " ".join(unescape(strip_tags(html)).split())
 
+    def test_current_file_count_storage_and_attempt_defaults(self):
+        text = self._page_text()
+        for label in ("up to 20 JSON files", "Files per submission: 20", "Stored JSON per user: 10 GiB",
+                      "Upload attempts per user: 30 / 1 hour"):
+            self.assertIn(label, text)
+
     @override_settings(PILOT_MAX_UPLOAD_FILE_BYTES=3072, PILOT_MAX_UPLOAD_REQUEST_BYTES=6144)
     def test_picker_checks_match_the_server_limits(self):
         html = render_to_string("pages/upload.html", {"form": JSONUploadForm()})

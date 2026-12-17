@@ -10,7 +10,8 @@ document.addEventListener('DOMContentLoaded', function() {
   const submitLabel = document.getElementById('uploadButtonLabel');
   const status = document.getElementById('uploadStatus');
   const results = document.getElementById('upload-results');
-  const maxFiles = Number(form.dataset.maxFiles) || 5;
+  const maxFiles = Number(form.dataset.maxFiles) || 20;
+  const paused = !!form.querySelector('fieldset:disabled');
   const maxFileBytes = Number(form.dataset.maxFileBytes) || Infinity;
   const maxRequestBytes = Number(form.dataset.maxRequestBytes) || Infinity;
   const sizeRejection = 'This submission is too large. Send fewer or smaller files.';
@@ -34,7 +35,7 @@ document.addEventListener('DOMContentLoaded', function() {
   removeBtn.textContent = 'x';
 
   function showDragHighlight() {
-    if (uploading) return;
+    if (paused || uploading) return;
     if (dragHighlightTimer) {
       window.clearTimeout(dragHighlightTimer);
     }
@@ -135,17 +136,17 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   input.addEventListener('change', function(e) {
-    if (uploading) return;
+    if (paused || uploading) return;
     ignoreJobUpdates = true;
     updateSelectedFiles(Array.from(e.target.files));
   });
 
   function setUploading(active) {
     uploading = active;
-    submitButton.disabled = active || selectionSubmitted;
+    submitButton.disabled = paused || active || selectionSubmitted;
     submitLabel.textContent = active ? 'Uploading…' : 'Upload';
     form.setAttribute('aria-busy', String(active));
-    box.setAttribute('aria-disabled', String(active));
+    box.setAttribute('aria-disabled', String(paused || active));
     removeBtn.style.display = active || !input.files.length ? 'none' : 'inline-flex';
     box.classList.remove('drag-active');
   }
@@ -343,7 +344,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return;
       }
       const contentType = response.headers.get('Content-Type') || '';
-      if (response.status === 400 && contentType.includes('application/json')) {
+      if ([400, 409].includes(response.status) && contentType.includes('application/json')) {
         const error = await response.json();
         if (currentRequest !== requestId) return;
         showRejected(typeof error.error === 'string' ? error.error : 'The upload was not accepted. Check your files and try again.');
@@ -531,7 +532,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   form.addEventListener('submit', function(e) {
-    if (uploading || selectionSubmitted) {
+    if (paused || uploading || selectionSubmitted) {
       e.preventDefault();
       return;
     }
@@ -578,7 +579,7 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   box.addEventListener('click', function(e) {
-    if (uploading) {
+    if (paused || uploading) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -634,7 +635,7 @@ document.addEventListener('DOMContentLoaded', function() {
     e.preventDefault();
     e.stopPropagation();
     box.classList.remove('drag-active');
-    if (uploading) return;
+    if (paused || uploading) return;
     ignoreJobUpdates = true;
 
     const files = Array.from(e.dataTransfer.files).filter(function(file) {

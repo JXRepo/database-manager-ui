@@ -7,6 +7,7 @@ from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from .upload_test_data import valid_upload_object
 from .models import DataNotification, JSONData
@@ -46,13 +47,13 @@ class UploadServiceBoundaryTests(TestCase):
         """
         return SimpleNamespace(name=name, size=size)
 
-    def test_default_file_limit_accepts_five_and_rejects_six(self):
+    def test_default_file_limit_accepts_twenty_and_rejects_twenty_one(self):
         """
-        The platform accepts five files and rejects a sixth by default
+        Accept twenty files and reject an additional file in the same submission
         """
-        files = [self._file_with_size(f"{index}.json", 1) for index in range(6)]
+        files = [self._file_with_size(f"{index}.json", 1) for index in range(21)]
 
-        validate_upload_files(files[:5])
+        validate_upload_files(files[:20])
 
         with self.assertRaises(UploadResourceLimitError):
             validate_upload_files(files)
@@ -294,11 +295,11 @@ class PreparedUploadSaveTests(TestCase):
         self.assertEqual(len(saved_objects), 1)
         self.assertEqual(saved_objects[0].size_bytes, 17)
 
-    def test_default_quota_accepts_exactly_five_gibibytes(self):
+    def test_default_quota_accepts_exactly_ten_gibibytes(self):
         """
-        Stored data and a new object can together reach five gibibytes
+        Stored data and a new object can together reach ten gibibytes
         """
-        limit = 5 * 1024 * 1024 * 1024
+        limit = 10 * 1024 * 1024 * 1024
         JSONData.objects.create(
             owner=self.owner,
             data={"identifier": "existing"},
@@ -313,14 +314,14 @@ class PreparedUploadSaveTests(TestCase):
         self.assertEqual(saved_objects[0].size_bytes, 17)
         self.assertEqual(JSONData.objects.count(), 2)
 
-    def test_default_quota_rejects_one_byte_over_five_gibibytes(self):
+    def test_default_quota_rejects_one_byte_over_ten_gibibytes(self):
         """
         Reject the whole file when its total exceeds the stored quota
         """
         JSONData.objects.create(
             owner=self.owner,
             data={"identifier": "existing"},
-            size_bytes=5 * 1024 * 1024 * 1024 - 1,
+            size_bytes=10 * 1024 * 1024 * 1024 - 1,
         )
         objects = [
             self._prepared("would-fit"),
@@ -531,16 +532,16 @@ class UploadResourceViewTests(TestCase):
             for message in get_messages(response.wsgi_request)
         ]
 
-    def test_default_object_limit_accepts_one_thousand_across_five_files(self):
+    def test_default_object_limit_accepts_one_thousand_across_twenty_files(self):
         """
-        Save every object when five valid files reach the default batch limit
+        Save every object when twenty valid files reach the default batch limit
         """
         files = [
             self._json_file(
-                [self._valid(f"object-{start + index}") for index in range(200)],
+                [self._valid(f"object-{start + index}") for index in range(50)],
                 f"objects-{start}.json",
             )
-            for start in range(0, 1000, 200)
+            for start in range(0, 1000, 50)
         ]
 
         response = self.client.post(reverse("upload_json"), {"file": files})
@@ -548,6 +549,16 @@ class UploadResourceViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(JSONData.objects.count(), 1000)
         self.assertTrue(JSONData.objects.filter(data__identifier="object-999").exists())
+
+    def test_thirty_upload_attempts_per_account_and_hour(self):
+        fixed = timezone.now().replace(minute=10, second=0, microsecond=0)
+        with patch("apps.pages.rate_limits.timezone.now", return_value=fixed):
+            for _ in range(30):
+                result = self.client.post(reverse("upload_json"), {})
+                self.assertEqual(result.status_code, 200)
+            denied = self.client.post(reverse("upload_json"), {})
+        self.assertEqual(denied.status_code, 429)
+        self.assertEqual(denied["Retry-After"], "3000")
 
     def test_default_object_limit_rejects_one_thousand_and_one_before_saving(self):
         """

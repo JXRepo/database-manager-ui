@@ -21,6 +21,7 @@ from .password_reset import confirmation_fields, password_reset_email_available
 from .rate_limits import consume_rate_limit, get_client_identifier
 from .recovery_email import LIFETIME_SECONDS, send_code, verify_code
 from .session_policy import REGISTRATION_KEY, apply_login_session_policy
+from .upload_capacity import check_capacity, new_uploads_paused
 
 
 class RegistrationEmailForm(forms.Form):
@@ -147,12 +148,16 @@ def register_view(request):
                     return result
             elif action == "confirm" and pending.get("proof"):
                 denied = _limit(("signup_code_ip", client), ("signup_code", request.session.session_key))
+                if not denied and pending.get("orcid"):
+                    check_capacity()
                 return denied or _confirm(request, pending)
             else:
                 denied = _limit(("registration", client))
                 if denied:
                     return denied
                 if verified and action == "create":
+                    # Capture a new storage cutoff before the form assigns date_joined.
+                    check_capacity()
                     data = request.POST.copy()
                     data["email"] = pending["email"]
                     form = SignUpForm(data)
@@ -163,7 +168,9 @@ def register_view(request):
                     messages.error(request, "Verify your email before creating an account.")
         except DatabaseError:
             return HttpResponse("Registration is temporarily unavailable. Please try again later.", status=503)
+    available = password_reset_email_available()
     return render(request, "accounts/register.html", {
-        "form": form, "available": password_reset_email_available(), "verified": verified,
+        "form": form, "available": available, "verified": verified,
+        "new_uploads_paused": available and new_uploads_paused(),
         "pending": bool(pending.get("proof")), "address": pending.get("email"), "orcid": pending.get("orcid"),
     })

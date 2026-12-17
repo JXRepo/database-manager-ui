@@ -29,6 +29,12 @@ def deployment_readiness(app_configs, **kwargs):
             hint="Set UPLOAD_SITE_QUOTA_MIB and monitor physical database usage separately.",
             id="pages.W003",
         ))
+    if settings.UPLOAD_DATABASE_CAPACITY_IS_DEFAULT:
+        issues.append(checks.Warning(
+            "The database still uses the default 500 MB pilot budget.",
+            hint="Confirm the usable database allocation with IT and set UPLOAD_DATABASE_CAPACITY_BYTES.",
+            id="pages.W004",
+        ))
     return issues
 
 
