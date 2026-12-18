@@ -1,5 +1,7 @@
 # FAIR Materials Data Platform
 
+**[MiMeDat on GitHub](https://github.com/Ronakshoghi/MiMeDat)** · [Required JSON fields](#required-json-fields)
+
 This platform builds on the
 [DatabaseManager](https://github.com/Ronakshoghi/DatabaseManager) web application
 developed by [Ronak Shoghi](https://github.com/Ronakshoghi).
