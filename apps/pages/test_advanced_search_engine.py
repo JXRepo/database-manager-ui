@@ -41,6 +41,17 @@ class AdvancedSearchConditionTests(TestCase):
     Validate user input before allowing field conditions to run
     """
 
+    def test_reused_whole_word_matcher_keeps_each_record_independent(self):
+        from .advanced_search import whole_word_matcher
+
+        matches = whole_word_matcher(["STRASSE", "a+b", "A+B"])
+        self.assertFalse(matches(["Straße", "AB"]))
+        self.assertFalse(matches(["a+b", "Straßen"]))
+        self.assertTrue(matches(["(A+B)", "Straße"]))
+        self.assertTrue(matches(["Straße A+B"]))
+        self.assertFalse(matches(["Straße", "A+BC"]))
+        self.assertTrue(whole_word_matcher([])([]))
+
     def test_blank_rows_do_not_create_conditions(self):
         """
         Ignore untouched rows instead of rejecting the initial form

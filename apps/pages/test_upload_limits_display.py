@@ -26,7 +26,8 @@ class UploadLimitsDisplayTests(SimpleTestCase):
 
     def test_current_file_count_storage_and_attempt_defaults(self):
         text = self._page_text()
-        for label in ("up to 20 JSON files", "Files per submission: 20", "Stored JSON per user: 10 GiB",
+        for label in ("up to 20 JSON files", "Files per submission: 20", "Account quota: 10 GiB",
+                      "Quota counts JSON before compression.",
                       "Upload attempts per user: 30 / 1 hour"):
             self.assertIn(label, text)
 
@@ -61,7 +62,7 @@ class UploadLimitsDisplayTests(SimpleTestCase):
             "Total size per submission: 36 MiB",
             "Objects per submission: 2,345",
             "JSON nesting depth: 48 levels",
-            "Stored JSON per user: 3 GiB",
+            "Account quota: 3 GiB",
             "Upload attempts per user: 8 / 30 minutes",
         ):
             with self.subTest(expected=expected):

@@ -225,6 +225,38 @@ const {join} = require('node:path');
     assert.doesNotMatch(svgText, /class="relationship-port|manual-relationship-preview/);
 
     await fill('label','Revised dependency');
+    await click('#graph-full-view');
+    await click('.graph-download summary');
+    await click('#graph-print');
+    await until("document.querySelector('.graph-expanded[open]') && document.querySelector('#figure-dialog').open");
+    const shortNames = await evaluate("document.querySelector('.figure-paper').innerHTML");
+    assert.doesNotMatch(shortNames, /Manual relationship study|Simulation 0|Derived from|Private|data-record-access/);
+    assert.match(shortNames, /Object 1/);
+    assert.match(shortNames, /Object 2/);
+    assert.match(shortNames, /stroke-dasharray="6 4"/);
+    const paperWidth = await evaluate("document.querySelector('.figure-paper svg').getAttribute('width')");
+    const printFile = join(artifacts, 'collection-page-compact-' + paperWidth + '.svg');
+    rmSync(printFile, {force:true});
+    await evaluate("document.querySelector('.figure-dialog [data-file=svg]').scrollIntoView({block:'center',behavior:'instant'})");
+    await click('.figure-dialog [data-file=svg]');
+    for (let i = 0; i < 100 && !existsSync(printFile); ++i) await new Promise(resolve => setTimeout(resolve, 50));
+    const shortSVG = readFileSync(printFile, 'utf8');
+    assert.doesNotMatch(shortSVG, /Manual relationship study|Simulation 0|Derived from|Private|aria-label|data-(?:record|node)/);
+    assert.match(shortSVG, /Object 1/);
+    await evaluate("document.querySelector('#figure-original-names').scrollIntoView({block:'center',behavior:'instant'})");
+    await click('#figure-original-names');
+    const printText = await evaluate("document.querySelector('.figure-paper').textContent");
+    assert.match(printText, /Simulation 01/);
+    assert.match(printText, /Current graph page/);
+    assert.match(printText, /Derived from <img/);
+    assert.doesNotMatch(printText, /Revised dependency/);
+    assert.equal(await evaluate("document.querySelectorAll('.figure-paper img,.figure-paper a,.figure-paper [data-object-pk]').length"),0);
+    for (const type of ['keyDown','keyUp']) {
+      await command('Input.dispatchKeyEvent', {type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    }
+    await until("document.querySelector('.graph-expanded[open]') && !document.querySelector('#figure-dialog').open");
+    await click('#graph-full-view');
+    assert.equal((await formValues()).label, 'Revised dependency');
     await fill('target',cases.third);
     await click('#manual-relationship-save');
     await waitSaved('Revised dependency');

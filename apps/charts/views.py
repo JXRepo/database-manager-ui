@@ -16,6 +16,7 @@ from .analytics import (
     CATEGORY_TITLES, COVERAGE_TITLES, GAP_TITLES, MEASURES, NOTE_DETAILS, PAIR_TITLES, RESULT_TITLES,
     distribution, in_bin, interval_label, number, phase_name, share_label, software_name,
 )
+from .figures import chart_figures
 from .plots import bar_plot, box_plot, bubble_plot, column_plot, heatmap_plot, histogram_plot, pie_plot
 from .selection import ChartSelection
 
@@ -335,6 +336,8 @@ def index(request):
     }
     if not list_only:
         context.update(statistics_context(selection.stats, query, group, material_group, request.GET))
+        if not show_objects and total:
+            context["chart_figures"] = chart_figures(context)
         if show_objects and active_filters and total > 1:
             context["refinements"] = refinements(context)
             context["open_refinements"] = any(row["page"] and row["page"]["active"]
@@ -437,7 +440,7 @@ def statistics_context(stats, query, group, material_group, params):
         family_rows = []
         for row in categories[key]["rows"]:
             family_rows.append({**row, "label": f'{row["label"]} ({family})',
-                                "display_label": row["label"], "color": color})
+                                "display_label": row["label"], "family": family, "color": color})
         model_rows.extend(family_rows)
         visible_models.extend(family_rows[:3])
         additional_models.extend(family_rows[3:])

@@ -4,7 +4,11 @@
 .study-curves > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 18px; padding: 12px 18px; color: var(--study-ink); font-size: 13px; font-weight: 600; cursor: pointer; }
 .study-curves > summary::before { content: "▸"; color: var(--study-teal); }
 .study-curves[open] > summary::before { content: "▾"; }
-.study-curves-summary-note { font-size: 11px; font-weight: 400; color: var(--study-muted); }
+.study-curves > summary:hover { background: #f3f9fa; }
+.study-curves > summary:focus-visible { outline: 2px solid var(--study-teal); outline-offset: -3px; }
+.study-curves-summary-note { font-size: 12px; font-weight: 400; color: var(--study-muted); }
+.study-curves-show, .study-curves-hide { margin-left: auto; padding: 4px 10px; font-size: 12px; color: var(--study-teal); background: #edf8f8; border: 1px solid #a9cccf; border-radius: 4px; }
+.study-curves[open] .study-curves-show, .study-curves:not([open]) .study-curves-hide { display: none; }
 .study-curves-body { padding: 0 18px 16px; }
 .study-curves-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; margin: 0 0 12px; }
 .study-curves-form label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--study-ink); }
@@ -12,8 +16,8 @@
 .study-curves-update { color: var(--study-teal); border-color: #a9cccf; }
 .study-curves-toolbar { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 10px; margin: 9px 0; }
 .study-curves-toolbar > div { display: inline-flex; }
-.study-curves-toolbar button { font: inherit; font-size: 11px; padding: 5px 9px; border: 1px solid #cbd7e2; color: var(--study-muted); background: #fff; }
-.study-curves-toolbar button + button { margin-left: -1px; }
+.study-curves-toolbar button:not(.figure-trigger) { font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid #cbd7e2; color: var(--study-muted); background: #fff; }
+.study-curves-toolbar > div button + button { margin-left: -1px; }
 .study-curves-toolbar button[aria-pressed="true"] { background: #edf7f7; color: var(--study-teal); border-color: #aacfd2; position: relative; }
 .study-curves-toolbar button:disabled { opacity: .55; cursor: not-allowed; }
 .study-curves-status, .study-curves-scale-note, .study-curves-overlay-note, .study-curves-guidance, .study-curves-native { margin: 8px 0; font-size: 11px; line-height: 1.6; color: var(--study-muted); }
@@ -24,16 +28,19 @@
 .study-curve-record-heading { display: flex; align-items: baseline; gap: 10px; }
 .study-curve-record-name { border: 0; padding: 0; text-align: left; background: transparent; color: var(--study-ink); font: inherit; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
 .study-curve-record-heading > a { margin-left: auto; white-space: nowrap; font-size: 10px; color: var(--study-teal); }
-.study-curve-record-units, .study-curve-record-source, .study-curve-record-note { margin: 6px 0 0; font-size: 10px; line-height: 1.6; color: var(--study-muted); overflow-wrap: anywhere; }
+.study-curve-record-units, .study-curve-record-source, .study-curve-record-note { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--study-muted); overflow-wrap: anywhere; }
 .study-curve-record-note { color: #74521c; }
 .study-curve-plot { position: relative; width: 100%; height: 280px; margin-top: 7px; }
 .study-curve-plot canvas { display: block; width: 100%; height: 100%; }
+.study-sample-marker { position: absolute; transform: translate(-50%,-50%); width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 5px #1c344b4d; pointer-events: none; }
 .study-curve-plot canvas:focus-visible { outline: 2px solid var(--study-teal); outline-offset: 2px; }
 .study-curve-hover { min-height: 35px; margin: 4px 0 0; font-size: 11px; line-height: 1.6; color: var(--study-ink); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .study-curve-overlay-view { border: 1px solid var(--study-line); border-radius: 4px; padding: 12px; }
 .study-curve-overlay-view .study-curve-plot { height: 360px; }
 .study-curve-legend { display: flex; flex-wrap: wrap; gap: 8px 15px; }
-.study-curve-legend button { padding: 3px 0 3px 10px; background: transparent; border: 0; border-left: 4px solid var(--curve-color); font: inherit; font-size: 11px; color: var(--study-ink); text-align: left; max-width: 42%; overflow-wrap: anywhere; }
+.study-curve-legend button { padding: 4px; background: transparent; border: 0; font: inherit; font-size: 12px; color: var(--study-ink); text-align: left; max-width: 44%; overflow-wrap: anywhere; }
+.study-curve-legend svg { width: 34px; height: 8px; stroke: var(--curve-color); stroke-width: 2.2; stroke-linecap: round; vertical-align: middle; margin-right: 7px; }
+.study-curve-legend button:hover, .study-curve-legend button[aria-pressed="true"] { background: #f0f5fa; border-radius: 4px; }
 .study-curve-legend button[aria-pressed="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .study-curves-sources { display: flex; flex-wrap: wrap; gap: 7px 16px; padding-top: 10px; margin-top: 10px; border-top: 1px solid #e8eef3; font-size: 10px; }
 .study-curves-sources a { color: var(--study-teal); max-width: 45%; overflow-wrap: anywhere; }

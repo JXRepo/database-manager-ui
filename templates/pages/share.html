@@ -34,7 +34,16 @@
 
   .share-table {
     margin: 0;
+    width: 100%;
+    table-layout: fixed;
+    min-width: 700px;
   }
+
+  .share-table :is(td, th) { padding: 14px; white-space: normal; overflow-wrap: anywhere; }
+  .share-table th:first-child { width: 36%; }
+  .share-table th:nth-child(2) { width: 23%; }
+  .share-table th:last-child { width: 120px; }
+  .share-status { margin-top: 5px; font-size: 13px; color: #4a6379; }
 
   .share-table th {
     color: #475569;
@@ -60,12 +69,13 @@
   }
 
   .share-user-badge {
-    background: #dbeafe;
-    border-radius: 999px;
-    color: #1d4ed8;
-    display: inline-flex;
-    font-size: 0.82rem;
-    font-weight: 700;
+    background: #edf4fb;
+    border-radius: 6px;
+    color: #234f79;
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 600;
+    max-width: 100%;
     padding: 5px 10px;
   }
 
@@ -102,44 +112,25 @@
     <div class="card">
       <div class="card-header">
         <h5>Share</h5>
+        <p class="mb-0 mt-2">To share a private object or change access, open its details in <a href="{% url 'json_data_list' %}">My Data</a> and go to Sharing.</p>
       </div>
       <div class="card-body">
-        <ul class="nav share-tabs" id="shareTabs" role="tablist">
-          <li class="nav-item" role="presentation">
-            <button
-              class="nav-link active"
-              id="shared-with-me-tab"
-              data-bs-toggle="tab"
-              data-bs-target="#shared-with-me-panel"
-              type="button"
-              role="tab"
-              aria-controls="shared-with-me-panel"
-              aria-selected="true"
-            >
-              Shared with Me
-            </button>
-          </li>
-          <li class="nav-item" role="presentation">
-            <button
-              class="nav-link"
-              id="sharing-history-tab"
-              data-bs-toggle="tab"
-              data-bs-target="#sharing-history-panel"
-              type="button"
-              role="tab"
-              aria-controls="sharing-history-panel"
-              aria-selected="false"
-            >
-              Sharing History
-            </button>
-          </li>
-        </ul>
+        <nav class="nav share-tabs" id="shareTabs" aria-label="Sharing">
+          <a id="shared-with-me-tab" class="nav-link{% if not show_history %} active{% endif %}"
+             href="{% querystring tab=None incoming=incoming_page.number %}"{% if not show_history %} aria-current="page"{% endif %}>
+            Shared with Me ({{ incoming_page.paginator.count }})
+          </a>
+          <a id="sharing-history-tab" class="nav-link{% if show_history %} active{% endif %}"
+             href="{% querystring tab='history' %}"{% if show_history %} aria-current="page"{% endif %}>
+            Sharing History ({{ history_page.paginator.count }})
+          </a>
+        </nav>
 
         <div class="tab-content">
           <div
-            class="tab-pane fade show active"
+            {% if show_history %}hidden{% endif %}
             id="shared-with-me-panel"
-            role="tabpanel"
+            role="region"
             aria-labelledby="shared-with-me-tab"
           >
             <div class="share-panel">
@@ -158,17 +149,15 @@
                       {% for obj in shared_with_me_objects %}
                         <tr>
                           <td>
-                            <div class="share-title">{{ obj.list_display_name }}</div>
-                            <div class="share-meta">
-                              {% for field in obj.summary_fields %}
-                                {% if field.label == "Identifier" %}{{ field.value }}{% endif %}
-                              {% endfor %}
-                            </div>
+                            <div class="share-title">{% include "includes/activity_text.html" with value=obj.display_name limit=36 only %}</div>
+                            {% if obj.display_identifier and obj.display_identifier != obj.display_name %}
+                              <div class="share-meta">{% include "includes/activity_text.html" with value=obj.display_identifier limit=36 only %}</div>
+                            {% endif %}
                           </td>
                           <td>
-                            <span class="share-user-badge">{{ obj.owner.username }}</span>
+                            <div class="share-user-badge">{% include "includes/activity_text.html" with value=obj.owner.username limit=18 only %}</div>
                           </td>
-                          <td>{{ obj.uploaded_at|date:"Y-m-d H:i" }}</td>
+                          <td>{{ obj.uploaded_at|date:"Y-m-d H:i T" }}</td>
                           <td class="text-end">
                             <a href="{% url 'json_data_detail' obj.id %}" class="btn btn-outline-primary btn-sm">
                               Open
@@ -183,12 +172,13 @@
                 <div class="share-empty">No data objects have been shared with you yet.</div>
               {% endif %}
             </div>
+            {% include "includes/activity_pages.html" with page=incoming_page section="incoming" label="Received objects" %}
           </div>
 
           <div
-            class="tab-pane fade"
+            {% if not show_history %}hidden{% endif %}
             id="sharing-history-panel"
-            role="tabpanel"
+            role="region"
             aria-labelledby="sharing-history-tab"
           >
             <div class="share-panel">
@@ -208,19 +198,25 @@
                         <tr>
                           <td>
                             <div class="share-title">
-                              {{ event.display_name }}
+                              {% include "includes/activity_text.html" with value=event.display_name limit=36 only %}
                             </div>
-                            <div class="share-meta">
-                              {{ event.display_identifier|default:"No identifier" }}
-                            </div>
+                            {% if event.display_identifier and event.display_identifier != event.display_name %}
+                              <div class="share-meta">{% include "includes/activity_text.html" with value=event.display_identifier limit=36 only %}</div>
+                            {% endif %}
                           </td>
                           <td>
-                            <span class="share-user-badge">{{ event.recipient.username }}</span>
+                            <div class="share-user-badge">{% include "includes/activity_text.html" with value=event.recipient.username limit=18 only %}</div>
+                            <div class="share-status">
+                              {% if not event.recipient.is_active %}Inactive account
+                              {% elif event.data_object.access_type == "all" %}Public object
+                              {% elif event.has_grant %}Shared now
+                              {% else %}No current grant{% endif %}
+                            </div>
                           </td>
-                          <td>{{ event.created_at|date:"Y-m-d H:i" }}</td>
+                          <td>{{ event.created_at|date:"Y-m-d H:i T" }}</td>
                           <td class="text-end">
-                            <a href="{% url 'json_data_detail' event.data_object_id %}" class="btn btn-outline-primary btn-sm">
-                              Open
+                            <a href="{% url 'json_data_detail' event.data_object_id %}#sharing" class="btn btn-outline-primary btn-sm">
+                              Manage
                             </a>
                           </td>
                         </tr>
@@ -232,6 +228,7 @@
                 <div class="share-empty">You have not shared any data objects yet.</div>
               {% endif %}
             </div>
+            {% include "includes/activity_pages.html" with page=history_page section="history" label="Sharing history" %}
           </div>
         </div>
       </div>

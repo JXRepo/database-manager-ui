@@ -483,6 +483,18 @@ def build_map_context(objects, params, *, base_url, navigation_params=None, prep
                                      "url": url(map_cell=cell_key, map_row=None, members_page=None, edge=None) + "#study-member-browser" if ids else ""})
             rows.append(row)
         maximum = max((cell["count"] for row in rows for cell in row["cells"]), default=0)
+        if maximum:
+            # Keep axis values as exact decimal strings and omit record IDs, links and offscreen cells.
+            context["figure"] = {
+                "x": [value["label"] for value in x_axis["values"]],
+                "y": [value["label"] for value in y_axis["values"]],
+                "xName": x_axis["label"], "yName": y_axis["label"],
+                "xPage": [x_axis["page"], x_axis["page_count"]],
+                "yPage": [y_axis["page"], y_axis["page_count"]],
+                "counts": [[cell["count"] for cell in row["cells"]] for row in rows],
+                "total": counts["total"], "mapped": counts["selected_unit"],
+                "other": counts["other_units"], "excluded": counts["excluded"],
+            }
         for row in rows:
             for cell in row["cells"]:
                 cell["intensity"] = 0

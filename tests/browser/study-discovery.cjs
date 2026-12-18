@@ -225,6 +225,24 @@ const {join} = require('node:path');
       'Browsing metadata must not fetch mechanical arrays before the user opens curves');
     await openCurves();
     assert.equal(await evaluate(`window.studyCurveFetches.length`),1);
+    const checkFigure = require('./figure-export.cjs')({evaluate, send, command});
+    const checkTraces = (count, lengths) => async data => {
+      const traces = await evaluate(`Array.from(document.querySelectorAll('.figure-paper path'), path => ({
+        points: (path.getAttribute('d').match(/[ML]/g) || []).length,
+        dash: path.getAttribute('stroke-dasharray'),
+      }))`);
+      assert.equal(traces.length, count);
+      if (lengths) assert.deepEqual(traces.map(row => row.points), lengths);
+      assert.ok(data.labels.some(label => label.includes('MPa')));
+      assert.ok(!data.labels.some(label => label.includes('copper response')), 'Source titles stay out of artwork');
+    };
+    await checkFigure('study-curves', {save:true, csv:false, sample:'separate', inspect: checkTraces(2, [3,3])});
+    assert.equal(await evaluate('window.studyCurveFetches.length'),1);
+    await evaluate(`document.querySelector('#study-curve-component').value = '11';
+      document.querySelector('#study-curve-component').dispatchEvent(new Event('change', {bubbles:true}))`);
+    assert.ok(await evaluate(`document.querySelector('[data-figure="study-curves"]').disabled`));
+    await evaluate(`document.querySelector('#study-curve-component').value = 'equivalent';
+      document.querySelector('#study-curve-component').dispatchEvent(new Event('change', {bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('#study-curves-scale-note').textContent`),'Each panel uses its own scale.');
     assert.equal(await evaluate(`document.querySelector('#study-curves-overlay').disabled`),false);
     assert.match(await evaluate(`document.querySelector('.study-curve-record-note').textContent`),/3 paired samples.*4 strain.*3 stress/);
@@ -292,6 +310,10 @@ const {join} = require('node:path');
     assert.ok(sample.label.includes(`Y: ${recordedY[sample.index]}`));
     await command('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:5});
     await screenshot('curves-cyclic-component');
+    await checkFigure('study-curves', {csv:false, sample:'loop', inspect: async data => {
+      assert.match(data.labels.join(' '), /11/);
+      assert.equal(await evaluate(`document.querySelector('.figure-paper path').getAttribute('d').match(/[ML]/g).length`), 5);
+    }});
     await navigate(await evaluate(`document.querySelector('[data-curve-source="${cases.baseline}"]').href`));
     const collectionReturn = await evaluate(`document.querySelector('#graph-return-context').href`);
     assert.equal(new URL(collectionReturn).searchParams.get('match_fields'),'software,phase');
@@ -311,6 +333,12 @@ const {join} = require('node:path');
     await click(`[data-curve-highlight="${cases.excluded}"]`);
     assert.equal(await evaluate(`document.querySelector('#study-curves').dataset.activeRecord`),String(cases.excluded));
     await screenshot('curves-four-record-overlay');
+    assert.match(await evaluate("document.querySelector('#study-curves-overlay-view').innerText"), /A, C, D overlap/);
+    await checkFigure('study-curves', {save:true, csv:false, sample:'overlay', inspect: async data => {
+      await checkTraces(4)(data);
+      assert.match(data.labels.join(' '), /A, C, D overlap/);
+      assert.equal(await evaluate(`new Set(Array.from(document.querySelectorAll('.figure-paper path'), p => p.getAttribute('stroke-dasharray'))).size`),4);
+    }});
 
     await navigate(cases.collection + '?panel=compare&compare=' + cases.baseline + ',' + cases.mismatch);
     await openCurves();
@@ -319,11 +347,17 @@ const {join} = require('node:path');
     assert.match(await evaluate(`document.querySelector('#study-curves-overlay-note').textContent`),/unit/i);
     assert.equal(await evaluate(`document.querySelectorAll('#study-curves-records canvas').length`),2);
     await screenshot('curves-unit-mismatch');
+    await checkFigure('study-curves', {csv:false, sample:'unit-mismatch', inspect: data => {
+      assert.match(data.labels.join(' '), /MPa.*GPa/);
+    }});
 
     await navigate(cases.collection + '?panel=compare&compare=' + cases.baseline + ',' + cases.missing);
     await openCurves();
     assert.equal(await evaluate(`document.querySelector('#study-curves-overlay').disabled`),true);
     assert.equal(await evaluate(`document.querySelectorAll('#study-curves-records canvas').length`),1);
+    await checkFigure('study-curves', {csv:false, sample:'incomplete', inspect: data => {
+      assert.match(data.labels.join(' '), /unavailable/i);
+    }});
     assert.match(await evaluate(`document.querySelector('[data-curve-record="${cases.missing}"]').textContent`),/supplied|missing|available/i);
 
     await navigate(pairUrl);
@@ -336,6 +370,30 @@ const {join} = require('node:path');
     await click('#study-curves-retry');
     await loaded();
     assert.equal(await evaluate(`window.studyCurveFetches.length`),2,'Failed requests retry only after an explicit action');
+
+    // Even after a successful response, a failed canvas allocation must allow a clean retry.
+    await navigate(pairUrl);
+    await evaluate(`(() => {
+      const proto = HTMLCanvasElement.prototype;
+      const original = proto.getContext;
+      let remaining = 2;
+      proto.getContext = function (...args) {
+        if (this.closest('.study-curve-plot') && --remaining === 0) {
+          proto.getContext = original;
+          return null;
+        }
+        return original.apply(this, args);
+      };
+    })()`);
+    await click('#study-curves > summary');
+    await until(`document.querySelector('#study-curves').dataset.loaded === 'error'`);
+    assert.ok(await evaluate(`document.querySelector('#study-curves-toolbar').hidden`), 'No export of partial results');
+    assert.equal(await evaluate(`document.querySelectorAll('#study-curves canvas').length`), 0);
+    assert.match(await evaluate(`document.querySelector('#study-curves-status').innerText`), /could not draw/i);
+    await click('#study-curves-retry');
+    await loaded();
+    assert.equal(await evaluate(`document.querySelectorAll('#study-curves-records canvas').length`), 2);
+    assert.equal(await evaluate(`window.studyCurveFetches.length`), 2);
 
     await navigate(cases.temporary + '?panel=compare&compare=' + pair);
     await openCurves();

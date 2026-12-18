@@ -4,6 +4,7 @@
 {% block title %}Materials Data Platform{% endblock title %}
 
 {% block extrastyle %}
+<link rel="stylesheet" href="{% static 'assets/css/figure-export.css' %}">
 <style>
   html {
     scroll-behavior: smooth;
@@ -23,7 +24,7 @@
     --atlas-blue-ink: #0078b3;
     --atlas-blue-soft: #a9b7d0;
     --atlas-ink: #334155;
-    --atlas-muted: #6d7b8a;
+    --atlas-muted: #586b7c;
     --atlas-line: rgba(63, 77, 103, 0.16);
     --atlas-mist: var(--atlas-canvas);
     --atlas-mineral: var(--atlas-navy);
@@ -377,6 +378,19 @@
     margin-top: 34px;
   }
 
+  .atlas-actions button {
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .atlas-actions button[hidden] { display: none; }
+  .atlas-actions button[aria-busy="true"] { cursor: progress; }
+  .atlas-actions button:focus-visible { outline: 3px solid #0078b3; outline-offset: 3px; }
+  #example-status { color: #85420d; font-size: .86rem; }
+  #example-status:not(:empty) { margin-top: 12px; }
+  .atlas-index-note .atlas-button { color: #30455f; }
+
   .atlas-proofline {
     align-items: center;
     color: var(--atlas-muted);
@@ -578,7 +592,7 @@
   }
 
   .atlas-capability p {
-    color: #6d7b8a;
+    color: #586b7c;
     font-size: 0.88rem;
     line-height: 1.7;
     margin: 15px 0 0;
@@ -725,7 +739,7 @@
   }
 
   .atlas-workflow-header p {
-    color: #6d7b8a;
+    color: #586b7c;
     line-height: 1.7;
     margin: 0;
     max-width: 350px;
@@ -783,7 +797,7 @@
   }
 
   .atlas-workflow-list p {
-    color: #6d7b8a;
+    color: #586b7c;
     font-size: 0.8rem;
     line-height: 1.6;
     margin: 10px 0 0;
@@ -1343,16 +1357,19 @@
         <div class="atlas-kicker">FAIR materials simulation data</div>
         <h1>The material record behind every simulation.</h1>
         <p class="atlas-hero-lead">
-          Preserve the context around simulation results, validate structured metadata, and make research objects easier to find, review, and reuse.
+          Find simulations by phase or loading condition, compare stress and strain, and export figures for your paper.
         </p>
         <div class="atlas-actions">
           <a class="atlas-button atlas-button-primary" href="{% if request.user.is_authenticated %}{% url 'search' %}{% else %}{% url 'register' %}{% endif %}">
             Get started <span class="atlas-arrow" aria-hidden="true">→</span>
           </a>
+          <button type="button" class="atlas-button atlas-button-secondary" data-figure="example"
+                  aria-haspopup="dialog" aria-controls="figure-dialog" hidden>Preview example figure</button>
         </div>
+        <div id="example-status" role="status"></div>
         <div class="atlas-proofline">
           <span aria-hidden="true"></span>
-          Built for phase metadata, access control, and mechanical response data.
+          Try the figure tools with two synthetic records. No account needed.
         </div>
       </div>
 
@@ -1396,10 +1413,10 @@
       <div class="atlas-section-heading">
         <div>
           <div class="atlas-section-index">01 · Capabilities</div>
-          <h2>Context turns files into research objects.</h2>
+          <h2>What goes into a simulation record?</h2>
         </div>
         <p class="atlas-section-intro">
-          The platform keeps each result connected to the metadata needed to understand, discover, and reuse it.
+          Keep each result with its material, units, boundary conditions and solver settings.
         </p>
       </div>
 
@@ -1430,8 +1447,8 @@
 
         <article class="atlas-capability atlas-capability-discover">
           <div class="atlas-card-index">02 / Discover</div>
-          <h3>Find what matters</h3>
-          <p>Search practical metadata without crossing access boundaries.</p>
+          <h3>Find related records</h3>
+          <p>Filter by phase, creator or software, then explore the recorded relationships in Graph.</p>
           <div class="search-field-list" aria-label="Searchable fields">
             <span>phase</span>
             <span>identifier</span>
@@ -1443,8 +1460,8 @@
 
         <article class="atlas-capability atlas-capability-review">
           <div class="atlas-card-index">03 / Review</div>
-          <h3>Review with confidence</h3>
-          <p>Read metadata, boundary conditions, and mechanical responses without working through raw JSON by hand.</p>
+          <h3>Compare responses</h3>
+          <p>In Study, inspect up to four curves together. Export an editable SVG or a high resolution PNG.</p>
           <svg class="response-curve" viewBox="0 0 260 130" aria-hidden="true">
             <path class="response-axis" d="M18 10V112H246"/>
             <path class="response-axis" d="M18 86H246M18 60H246M18 34H246"/>
@@ -1460,31 +1477,31 @@
       <div class="atlas-workflow-header">
         <div>
           <div class="atlas-section-index">02 · Workflow</div>
-          <h2>One clear route from file to evidence.</h2>
+          <h2>From JSON to a figure.</h2>
         </div>
-        <p>Validation and access decisions happen before a record enters the searchable workspace.</p>
+        <p>Start with the example JSON below. Its two records are private by default when you upload them.</p>
       </div>
 
       <ol class="atlas-workflow-list">
         <li>
           <span class="atlas-workflow-index">01</span>
-          <strong>Upload JSON</strong>
-          <p>Submit one or many simulation objects.</p>
+          <strong>Check access</strong>
+          <p>Review shared_with on each object before uploading.</p>
         </li>
         <li>
           <span class="atlas-workflow-index">02</span>
-          <strong>Validate and unwrap</strong>
-          <p>Keep valid records and surface clear metadata errors.</p>
+          <strong>Upload JSON</strong>
+          <p>Check the report for each file and fix any fields flagged during validation.</p>
         </li>
         <li>
           <span class="atlas-workflow-index">03</span>
-          <strong>Control access</strong>
-          <p>Choose private, shared, or public visibility.</p>
+          <strong>Choose a reference</strong>
+          <p>In My Data, select both records and choose Compare 2 to 4.</p>
         </li>
         <li>
           <span class="atlas-workflow-index">04</span>
-          <strong>Search and review</strong>
-          <p>Find records and inspect the details that support reuse.</p>
+          <strong>Export a figure</strong>
+          <p>Review the units and paired samples, then choose a column width in Export.</p>
         </li>
       </ol>
     </div>
@@ -1543,6 +1560,9 @@
 
       <div class="atlas-index-note">
         <span>No live dataset content is exposed on this public page.</span>
+        <a id="example-json" class="atlas-button atlas-button-secondary" href="{% url 'download_example_json' %}"
+           data-preview="{% static 'assets/examples/private-example.json' %}"
+           download="private-example.json">Download example JSON · 2 objects</a>
       </div>
     </div>
   </section>
@@ -1578,7 +1598,9 @@
       </div>
     </div>
   </footer>
+  {% include "includes/figure_export.html" with lazy_assets=True only %}
 </main>
+<script type="module" src="{% static 'assets/js/landing-figure.js' %}"></script>
 {% if request.user.is_authenticated %}
 <script src="{% static 'assets/js/landing-account-menu.js' %}" defer></script>
 {% endif %}

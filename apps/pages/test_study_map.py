@@ -233,6 +233,12 @@ class ParameterMapTests(TestCase):
         self.assertEqual([cell["count"] for cell in context["rows"][0]["cells"]], [1, 2])
         self.assertEqual(context["counts"]["total"], 3)
         self.assertEqual(context["max_count"], 2)
+        export = context["figure"]
+        self.assertEqual(export["counts"], [[1, 2]])
+        self.assertEqual([Decimal(x) for x in export["x"]], [9007199254740992, 9007199254740993])
+        self.assertEqual(export["y"], ["0"])
+        self.assertNotIn("url", str(export))
+        self.assertNotIn("member_ids", str(export))
         self.assertEqual([cell["intensity"] for cell in context["rows"][0]["cells"]], [1, 5])
         self.assertTrue(all('"pages_jsondata"."data"' not in query["sql"] for query in queries))
         self.assertTrue(all("summary_raw_bytes" not in query["sql"] for query in queries))

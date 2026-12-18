@@ -45,10 +45,12 @@ TOPICS = (
     {
         "id": "upload.template", "category": "prepare", "question": "How do I prepare a JSON template?",
         "patterns": ("template", "json template", "example json", "sample json", "模板", "样例", "示例"),
-        "answer": "Prepare a JSON object following the MiMeDat fields. Fill in your actual simulation "
+        "answer": "On Upload, choose Download example JSON for two synthetic private objects. "
+                  "Replace or remove the practice identifiers before using it for your own data. "
+                  "Replace the example values with your own MiMeDat fields, including simulation "
                   "metadata, phase information, boundary conditions, results and explicit units. "
                   "A list of field names or a template filled with blanks is not a valid upload. "
-                  "Use Required fields below as the starting checklist; nested requirements depend on "
+                  "Use Required fields below as a checklist. Nested requirements depend on "
                   "your supplied structures. An identifier can be left out and generated automatically. "
                   "This assistant does not generate simulation values or convert spreadsheets.",
         "route": "upload_json", "link": "Open Upload",
@@ -155,7 +157,7 @@ TOPICS = (
     {
         "id": "manage.list", "question": "Where are my uploaded objects?",
         "patterns": ("my uploads", "where data", "uploaded objects", "我的上传"),
-        "answer": "My Data lists your own uploads. Filter by Access, Software, Phase or Creator, then open "
+        "answer": "My Data lists your uploads. Find a title or identifier, filter by Access, Software, Phase or Creator, then open "
                   "an object to inspect it. Creator is recorded in the JSON and may differ from the uploader. "
                   "Use Shared with me for another user's private objects shared with you. Search includes "
                   "all objects you can access.",
@@ -193,6 +195,7 @@ TOPICS = (
                   "Eight cards show material phases, texture types, constitutive models, loading types "
                   "and modes, temperature, grain number, software and stress–strain coverage. Hover over "
                   "chart marks or labels for full names, exact counts, percentages and numeric intervals. "
+                  "Choose Export on a populated card to preview a figure. "
                   "Use Find data objects to open the records behind a count. Choose Components, "
                   "Phases, Setup & texture, Numeric ranges or Data notes. View data opens all objects "
                   "in the selected scope. Open an object for its curves and downloads. Search data opens "
@@ -701,8 +704,8 @@ TOPICS += (
         "patterns": ("sharing history", "shared history", "共享历史"),
         "answer": "Open Share and choose the Sharing History tab to see sharing events you sent. "
                   "It is not the current access list: "
-                  "an earlier event can remain after a recipient is removed. Open the object's detail "
-                  "page and inspect its sharing controls for current recipients. Notifications and their "
+                  "an earlier event can remain after a recipient is removed. Check the status under "
+                  "each username and choose Manage to review current recipients. Notifications and their "
                   "related history disappear when the underlying object is deleted.",
         "route": "share", "link": "Open Share",
         "related": ("sharing.revoke", "sharing.share", "account.notifications"),
@@ -745,9 +748,9 @@ TOPICS += (
     {
         "id": "manage.filters", "question": "How do the My Data filters work?",
         "patterns": ("my data filters", "filter my uploads", "筛选我的数据"),
-        "answer": "My Data contains only your uploads. Use Access, Software, Phase and Creator to narrow "
-                  "them. Options come from your own records; Creator means the JSON author. All selected "
-                  "filters must match the same object, and names match completely while ignoring case "
+        "answer": "In My Data, enter whole words from a title or identifier and choose Find. "
+                  "Use Access, Software, Phase and Creator to narrow your uploads. Creator is the JSON author. "
+                  "All filters must match the same object. Dropdown names match completely while ignoring case "
                   "and surrounding whitespace. Counts reflect the other active filters. Clear restores "
                   "all your uploads. Filters stay in the URL for refresh and bookmarks.",
         "route": "json_data_list", "link": "Open My Data",
@@ -756,15 +759,18 @@ TOPICS += (
     },
     {
         "id": "manage.selection", "question": "What does selecting several objects apply to?",
-        "patterns": ("select all", "bulk selection", "批量选择", "全选"),
-        "answer": "Select the objects shown in the current list before choosing a bulk action. Selection "
-                  "does not mean every object across other pages or outside the current filters. My Data "
-                  "allows management of your own records; Search selection is for export. Review the "
-                  "visible selection before deleting or downloading. Permissions are checked again when "
-                  "the action runs, including for each requested CSV export.",
+        "patterns": ("select all", "bulk selection", "compare objects", "compare in study", "批量选择", "全选", "比较数据"),
+        "answer": "In My Data or Search, selection applies only to the current page. Select two to four "
+                  "objects and choose Compare 2 to 4 to open Study. The first checked row in display "
+                  "order is the reference. Check units and loading conditions before comparing. "
+                  "Open in Graph starts a temporary selection. When adding to an existing selection, "
+                  "choose Add selected objects instead. You can also download the checked records. "
+                  "Only My Data offers bulk deletion. Permissions are checked again for each action.",
         "route": "json_data_list", "link": "Open My Data",
         "related": ("manage.download", "manage.delete", "manage.csv_missing"),
-        "examples": ("Does select all include records on the other pages?", "Can I download several selected results?", "全选会选中其他页面的数据吗？"),
+        "examples": ("Does select all include records on the other pages?", "Can I download several selected results?",
+                     "How do I compare two data objects in Study?", "How do I open selected records in Graph?",
+                     "如何比较两条数据？", "全选会选中其他页面的数据吗？"),
     },
     {
         "id": "manage.edit", "question": "Can I edit an uploaded object?",
@@ -792,8 +798,8 @@ TOPICS += (
                   "or inaccessible objects; if none remain, JSON export shows a selection error. "
                   "CSV requires the entire selection to be exportable. If a "
                   "selected object has no curves or access, change the selection before retrying CSV. "
-                  "A PNG or "
-                  "Charts SVG is an image, not the full dataset or the original uploaded file.",
+                  "SVG and PNG contain the figure. Charts CSV contains the plotted summary. "
+                  "Use JSON to inspect the underlying metadata and arrays.",
         "route": "search", "link": "Open Search",
         "related": ("manage.download", "manage.csv_columns", "charts.save"),
         "examples": ("Which export keeps every original field?", "Is the curve CSV the same as the JSON download?", "Can I export an Excel workbook?", "Can I get an XLSX file rather than CSV?", "Why do CSV columns finish at different rows?", "Some cells at the bottom of the exported table are empty", "下载JSON和CSV有什么区别？", "多条曲线下载为什么打包成ZIP？", "批量下载JSON，有的记录没有权限会影响其他记录吗？"),
@@ -965,15 +971,19 @@ TOPICS += (
     },
     {
         "id": "charts.save", "question": "How do I save a chart image or its full data?",
-        "patterns": ("save svg", "chart image", "保存图像", "导出图片"),
-        "answer": "Under Find data objects, choose a count or a View link. "
-                  "Open an object from the matching list. Its detail plot offers Download "
-                  "PNG for the selected X/Y curve. For the full numeric series use curve CSV, and for "
-                  "complete metadata and arrays use JSON. Charts has no Save SVG control. Saving an image does not "
-                  "create a new simulation or change the original data.",
+        "patterns": ("save svg", "chart image", "export figure", "publication figure", "保存图像", "导出图片", "论文用图"),
+        "answer": "Choose Export on a populated Charts card, a Study curve comparison or a parameter map. "
+                  "Choose 85 mm or 180 mm, check the scope, labels and units, and try Grayscale. "
+                  "Use Download SVG for editable text or Download PNG for a raster image, normally at 600 dpi. "
+                  "In Graph, open Download and choose Preview print figure. Short names hide tooltips. "
+                  "Check the other metadata and resolution before sharing. "
+                  "On object details, use Export matrix or Export XYZ for supported loads "
+                  "and Download PNG for the selected curve. Charts CSV contains summary values. "
+                  "Use Curves CSV for numeric series or JSON for the complete object.",
         "route": "charts", "link": "Open Charts",
         "related": ("manage.formats", "manage.download", "charts.curves"),
-        "examples": ("Can I download the plotted figure?", "Where is the SVG export button?", "怎么把曲线图保存成图片？"),
+        "examples": ("Can I download the plotted figure?", "Where is the SVG export button?",
+                     "How can I export a figure for a paper?", "怎么导出论文用的图？", "怎么把曲线图保存成图片？"),
     },
     {
         "id": "account.registration", "question": "What do I need to register an account?",
@@ -1104,8 +1114,8 @@ TOPICS += (
                   "not alerts for all public uploads. Use Search or Live Data Objects for public uploads. "
                   "Open a notification to view its object. Access is checked again. The notification "
                   "disappears when the owner withdraws sharing. "
-                  "Deleting an object also removes its notifications. Mark all as "
-                  "read clears the unread state, not your data or sharing permissions. The assistant "
+                  "Deleting an object also removes its notifications. Choose the unread count to filter "
+                  "the list. Mark all read clears the unread state without changing access. The assistant "
                   "does not send messages or provide live support.",
         "route": "notification_list", "link": "Open Notifications",
         "related": ("sharing.received", "sharing.history", "sharing.unavailable"),

@@ -344,6 +344,15 @@ async function main() {
   report.push('original glass geometry, linked faces and arbitrary combinations at 1280/1440/1920; values unchanged');
 
   await open('records');
+  const checkFigure = require('./figure-export.cjs')({evaluate,send,command});
+  await checkFigure('tensor', {save:true, csv:false, inspect: async data => {
+    assert.match(data.scope, /private/i);
+    assert.match(data.labels.join(' '), /Step 7/);
+    assert.ok(data.labels.includes('σxy') && data.labels.includes('σyx'));
+    assert.ok(data.labels.includes('2.00') && data.labels.includes('−7.00'));
+    assert.equal(await evaluate("document.querySelectorAll('.figure-paper text tspan').length"), 9);
+    assert.ok(await evaluate("document.querySelector('[data-file=csv]').hidden"));
+  }});
   assert.equal(await tensorCount(),18);
   assert.deepEqual(await cubeMatrix(),identity);
   assert.equal(await evaluate('document.querySelector("[data-bc-motion]").disabled'),false);
@@ -362,6 +371,11 @@ async function main() {
   assert.equal(await tensorCount(),0);
   assert.match(await evaluate('document.querySelector("[data-tensor-status]").textContent'),/missing or invalid.*σyx/);
   assert.match(await evaluate('document.querySelector("[data-tensor-load]").selectedOptions[0].textContent'),/step 3$/);
+  await checkFigure('tensor', {sample:'missing-components', csv:false, inspect(data) {
+    assert.match(data.labels.join(' '), /Step 3/);
+    assert.equal(data.labels.filter(text => text === 'Missing').length, 7);
+    assert.ok(data.labels.includes('0.00') && data.labels.includes('1.00'));
+  }});
   assert.equal(await evaluate('document.querySelector("[data-bc-motion]").disabled'),true);
   await evaluate('document.querySelector("[data-tensor-load]").value="2";document.querySelector("[data-tensor-load]").dispatchEvent(new Event("change"))');
   assert.equal(await tensorCount(),2);
@@ -385,9 +399,49 @@ async function main() {
       await checkLocalArrowOrigins(key);
     }
     if(key==='mixed') assert.equal(counts.local,7);
+    if (key === 'empty') {
+      assert.equal(await evaluate("!!document.querySelector('[data-figure=boundary]')"), false);
+    } else {
+      await checkFigure('boundary', {sample:'boundary-' + key, save:['point','edge','face','whole'].includes(key),
+        csv:false, inspect: async data => {
+          const text = data.labels.join(' ');
+          assert.match(data.scope, /Private/);
+          if (key === 'point') {
+            assert.match(text, /V111.*32\.00/);
+            assert.equal(data.labels.filter(item => item === 'Fixed').length, 12);
+            assert.equal(data.labels.filter(item => item === 'Free').length, 2);
+          }
+          if (key === 'edge') assert.equal(data.labels.filter(v => v === '−172.80').length, 3);
+          if (key === 'face') {
+            assert.match(text, /Force \(N\).*cyclic.*[Ff]requency 0\.50.*duration 4\.00.*R −1\.00/);
+            assert.equal(data.labels.filter(v => v === '405.00').length, 3);
+            assert.equal(await evaluate("document.querySelectorAll('.figure-paper polygon').length"), 2);
+          }
+          if (key === 'whole') assert.match(text, /12\.50.*Fixed.*−7\.50/);
+          if (key === 'zero') assert.equal(data.labels.filter(v => v === '0.00').length, 2);
+          if (key === 'mixed') assert.doesNotMatch(text, /tensor components|MPa/);
+        }});
+    }
     await screenshot(key+'-final');
     report.push(`${key}: local ${counts.local}, whole scalar ${counts.whole}`);
   }
+  await open('unsupported');
+  assert.equal(await evaluate('__bcTest.state.tensorMeshes.length'), 0);
+  assert.ok(await evaluate("document.querySelector('[data-bc-motion]').disabled"));
+  assert.equal(await evaluate(`(() => {let n=0; __bcTest.state.root.traverse(m => {
+    if (m.geometry?.type === 'ConeGeometry') n++;
+  });return n;})()`),0);
+  assert.match(await evaluate("document.querySelector('.bc-table').textContent"),/Unmapped/);
+  await checkFigure('boundary', {sample:'unmapped-target', csv:false, inspect:async data => {
+    assert.match(data.labels.join(' '), /Unmapped.*−2\.00E−6/);
+    assert.equal(await evaluate("document.querySelectorAll('.figure-paper polygon').length"), 0);
+  }});
+  await open('many');
+  await evaluate("document.querySelector('[data-bc-page]').selectedIndex=1");
+  await checkFigure('boundary', {sample:'boundary-page',csv:false,inspect: async data => {
+    assert.match(data.labels.join(' '), /7 to 10 of 10/);
+    assert.equal(data.labels.filter(v => v === 'Fixed').length, 12);
+  }});
   await open('whole');
   assert.match(await evaluate('document.querySelector(".bc-whole-heading").textContent'),/Force \(N\)/);
   assert.match(await evaluate('document.querySelector("[data-bc-scalar-legend]").textContent'), /Force \(N\)/);

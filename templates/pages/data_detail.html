@@ -4,7 +4,12 @@
 {% block title %}Data Detail{% endblock title %}
 
 {% block extrastyle %}
-{% if detail_tab == 'graph' %}<link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">{% endif %}
+{% if detail_tab == 'graph' %}
+<link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">
+{% endif %}
+{% if detail_tab == 'graph' or mechanical_bc_items %}
+<link rel="stylesheet" href="{% static 'assets/css/figure-export.css' %}">
+{% endif %}
 {% endblock extrastyle %}
 
 {% block content %}
@@ -305,6 +310,7 @@ details[open] > .detail-group-summary {
 }
 
 .sharing-panel {
+  scroll-margin-top: 90px;
   margin-top: 18px;
   border: 1px solid #e5e7eb;
   border-radius: 14px;
@@ -886,6 +892,7 @@ details[open] > .detail-group-summary {
     .bc-reset-btn.bc-motion-btn { left: 12px; right: auto; }
     .bc-tensor-filters button.is-partial { border-style: dashed; }
     .bc-tensor-filters [data-tensor-filter="all"] { margin-left: auto; }
+    .bc-tensor-filters .figure-trigger { margin-left: 0; }
     .bc-tensor-matrix { display: grid; grid-template-columns: 64px repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
     .bc-tensor-axis { display: flex; align-items: center; justify-content: center; color: #536176; font-size: 0.75rem; font-weight: 600; text-align: center; }
     .bc-tensor-cell {
@@ -1664,7 +1671,7 @@ details[open] > .detail-group-summary {
 
 {% if mechanical_bc_items %}
         <div class="bc-panel" id="data-loading">
-          <div class="bc-panel-title">Mechanical Boundary Condition Cube</div>
+          <div class="bc-panel-title d-flex align-items-center gap-2 flex-wrap">Mechanical Boundary Condition Cube</div>
 
           <div class="bc-layout">
             <div>
@@ -1719,7 +1726,7 @@ details[open] > .detail-group-summary {
             </div>
 
             <div class="bc-table-wrap">
-              <section class="bc-tensor-panel" data-bc-tensor-panel hidden aria-label="Whole RVE loading">
+              <section class="bc-tensor-panel" data-bc-tensor-panel data-access="{{ data_object.access_type }}" hidden aria-label="Whole RVE loading">
                 <h6 data-tensor-heading>Whole cube</h6>
                 <div class="bc-tensor-selects">
                   <label>Boundary condition<select class="form-select" data-tensor-condition></select></label>
@@ -1735,7 +1742,7 @@ details[open] > .detail-group-summary {
               {% if mechanical_bc_tensors %}
               <section class="bc-tensor-panel" data-bc-tensor-fallback aria-label="Whole cube tensor loads">
                 {% for item in mechanical_bc_tensors %}
-                  <h6>Whole cube · {{ item.quantity_label }}{% if item.loading_mode %} / {{ item.loading_mode }}{% endif %}</h6>
+                  <h6>{% if item.projection_supported %}Whole cube{% else %}Unmapped vertices{% endif %} · {{ item.quantity_label }}{% if item.loading_mode %} / {{ item.loading_mode }}{% endif %}</h6>
                   <div class="bc-tensor-loads">
                     {% for load in item.tensor_loads %}
                       <details class="bc-load-detail">
@@ -1794,7 +1801,10 @@ details[open] > .detail-group-summary {
                     {% with item=row.item %}
                         <tr>
                           <td>
-                            {% if item.target_type == "Whole cube" %}
+                            {% if not item.projection_supported %}
+                              <div class="text-warning-emphasis">Unmapped</div>
+                              <span class="text-break">{{ item.vertices|join:", " }}</span>
+                            {% elif item.target_type == "Whole cube" %}
                               Entire cube
                             {% elif row.target_layout.kind == "edge" %}
                               <div class="bc-target-vertices bc-target-edge">
@@ -1841,7 +1851,7 @@ details[open] > .detail-group-summary {
                                 </details>
                               {% else %}
                                 <span class="bc-status bc-status-{{ axis.status|default:'empty' }}">
-                                  {{ axis.direction|lower }}: {{ axis.status|default:"free" }}
+                                  {{ axis.direction|lower }}: {{ axis.status|default:"unknown" }}
                                 </span>
                               {% endif %}
                             {% endfor %}
@@ -1882,7 +1892,7 @@ details[open] > .detail-group-summary {
 
 
             <div class="plot-field plot-button-field">
-              <button id="download-plot-btn" type="button" class="btn btn-primary">
+              <button id="download-plot-btn" type="button" class="btn btn-primary" title="Complete curve on white, sized for an 85 mm column. Unmatched samples remain in the CSV.">
                 Download PNG
               </button>
             </div>
@@ -1951,7 +1961,7 @@ details[open] > .detail-group-summary {
     </div>
 
         {% if data_object.owner_id == request.user.id %}
-          <div class="sharing-panel">
+          <div class="sharing-panel" id="sharing">
             <div class="sharing-panel-header">
               <h6 class="sharing-panel-title">Sharing</h6>
               <span class="badge {% if data_object.access_type == 'all' %}bg-success{% else %}bg-secondary{% endif %}">
@@ -2055,6 +2065,11 @@ details[open] > .detail-group-summary {
 
 
 {% if detail_tab != 'graph' %}
+{% if mechanical_bc_items %}
+{% include 'includes/figure_export.html' %}
+{% else %}
+<script src="{% static 'assets/js/figure-files.js' %}"></script>
+{% endif %}
 <script src="{% static 'vendor/chart.js/chart.umd.min.js' %}"></script>
 <script type="importmap" nonce="{{ request.script_nonce }}">
   {
@@ -2065,6 +2080,9 @@ details[open] > .detail-group-summary {
   }
 </script>
 <script type="module" src="{% static "assets/js/mechanical-bc-viewer.js" %}"></script>
+{% if mechanical_bc_items %}
+<script type="module" src="{% static 'assets/js/mechanical-bc-figure.js' %}"></script>
+{% endif %}
 
 <script nonce="{{ request.script_nonce }}">
   const plotVariables = JSON.parse(
@@ -2790,7 +2808,6 @@ function downloadCurrentPlot() {
     return;
   }
 
-  const link = document.createElement("a");
   const fileName =
     `${sanitizeFileName(yVariable.symbol_label || yVariable.short_label)}_vs_${sanitizeFileName(xVariable.symbol_label || xVariable.short_label)}.png`;
   const resolution = 3;
@@ -2826,9 +2843,11 @@ function downloadCurrentPlot() {
   exportContext.restore();
   exportChart.destroy();
 
-  link.href = exportCanvas.toDataURL("image/png", 1);
-  link.download = fileName;
-  link.click();
+  try {
+    FigureFiles.download(FigureFiles.curvePng(exportCanvas, 85), fileName);
+  } catch {
+    plotStatus.textContent = "Could not create the PNG. Retry the download or save the X/Y CSV.";
+  }
 }
 
 

@@ -42,6 +42,7 @@ from .views import (
 
 urlpatterns = [
     path("", views.index, name="index"),
+    path("examples/private-example.json", views.download_example_json, name="download_example_json"),
     path("data-and-privacy/", views.data_privacy_view, name="data_privacy"),
     path("healthz/", views.healthz_view, name="healthz"),
     path("getting-started/", getting_started_view, name="getting_started"),

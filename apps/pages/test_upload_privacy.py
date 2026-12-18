@@ -1,15 +1,19 @@
 """Protect the access decision through parsing, validation and commit"""
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils.html import strip_tags
+
+from apps.dyn_api.helpers import REQUIRED_TOP_LEVEL_FIELDS
 
 from .models import DataNotification, JSONData
 from .upload_services import (
@@ -34,6 +38,49 @@ class UploadPrivacyTests(TestCase):
             for i, data in enumerate(payloads)
         ]
         return self.client.post(reverse("upload_json"), {"file": files}, follow=follow)
+
+    def test_downloadable_example_stores_two_independent_private_objects_with_original_samples(self):
+        page = self.client.get(reverse("upload_json"))
+        path = "assets/examples/private-example.json"
+        url = reverse("download_example_json")
+        self.assertContains(page, f'href="{url}"')
+        self.assertContains(Client().get("/"), f'href="{url}"')
+        for field in REQUIRED_TOP_LEVEL_FIELDS:
+            self.assertContains(page, f"<code>{field}</code>")
+        samples = json.loads(Path(finders.find(path)).read_bytes())
+        self.assertEqual(len(samples), 2)
+        download = Client().get(url)
+        self.assertEqual(download["Content-Disposition"], 'attachment; filename="private-example.json"')
+        self.assertIn("no-store", download["Cache-Control"])
+        self.assertEqual(self.client.post(url).status_code, 405)
+        self.submit(download.content)
+        records = list(JSONData.objects.filter(owner=self.owner).order_by("pk"))
+        self.assertEqual(len(records), 2)
+        self.assertEqual([obj.data for obj in records], download.json())
+        self.assertEqual(len({record.data["identifier"] for record in records}), 2)
+        for obj, original in zip(records, samples):
+            self.assertEqual(original["title"], f"Synthetic example at {original['global_temperature']} K")
+            self.assertTrue(obj.data["identifier"])
+            self.assertEqual(obj.data, {**original, "identifier": obj.data["identifier"]})
+            self.assertEqual(obj.access_type, "c")
+            self.assertFalse(obj.shared_users.exists())
+        self.assertFalse(DataNotification.objects.exists())
+
+    def test_two_accounts_can_try_the_example_without_bypassing_duplicate_checks(self):
+        """A new download can coexist with another user's private practice records"""
+        first = self.client.get(reverse("download_example_json"))
+        self.submit(first.content)
+        self.client.force_login(self.reader)
+        second = self.client.get(reverse("download_example_json"))
+        self.submit(second.content)
+        self.assertEqual(JSONData.objects.filter(owner=self.owner, access_type="c").count(), 2)
+        self.assertEqual(JSONData.objects.filter(owner=self.reader, access_type="c").count(), 2)
+        identifiers = {item["identifier"] for item in first.json() + second.json()}
+        self.assertEqual(len(identifiers), 4)
+        self.submit(first.content)
+        self.submit(second.content)
+        self.assertEqual(JSONData.objects.count(), 4)
+        self.assertFalse(DataNotification.objects.exists())
 
     def test_mixed_public_and_private_in_either_order_cannot_publish_neighbors(self):
         for entries in (["all", "c"], [{"access_type": "c"}, {"access_type": "all"}],

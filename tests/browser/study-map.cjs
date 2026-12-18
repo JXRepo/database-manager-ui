@@ -145,6 +145,8 @@ const {join} = require('node:path');
         hidden:document.body.textContent.includes('SECRET'),badText:document.body.textContent.includes('undefined')})`);
       assert.ok(metrics.page <= width, `No desktop page overflow: ${JSON.stringify(metrics)}`);
       assert.ok(metrics.section.width >= 390, `Useful inspection space at ${width}: ${JSON.stringify(metrics)}`);
+      assert.ok(await evaluate(`[...document.querySelectorAll('.study-map-grid-scroll')]
+        .every(grid => grid.scrollHeight <= grid.clientHeight)`), 'The map should fit its rows without a vertical scrollbar');
       assert.equal(metrics.hidden,false);
       assert.equal(metrics.badText,false);
       await screenshot(`${name}-${width}`);
@@ -171,6 +173,12 @@ const {join} = require('node:path');
     assert.match(await evaluate(`document.querySelector('#study-map-counts').textContent`), /12 mapped in this unit.*17 accessible records/);
     assert.equal(await evaluate(`document.querySelectorAll('#study-map-grid tbody tr').length`),8);
     assert.equal(await evaluate(`document.querySelectorAll('#study-map-grid thead th').length`),10);
+    const checkFigure = require('./figure-export.cjs')({evaluate, send, command});
+    await checkFigure('study-map', {save: true, inspect: data => {
+      assert.match(data.labels.join(' '), /temperature \(K\)/);
+      assert.match(data.labels.join(' '), /12.*17/);
+      assert.doesNotMatch(data.labels.join(' '), /SECRET/);
+    }});
     assert.match(await evaluate(`document.querySelector('#study-map-coverage').textContent`), /1 in other temperature units.*4 outside the map/);
     await click('#study-map-exclusions > summary');
     assert.match(await evaluate(`document.querySelector('#study-map-exclusions').textContent`), /missing|not supplied/i);
@@ -181,10 +189,29 @@ const {join} = require('node:path');
     assert.equal(await evaluate(`document.querySelectorAll('#study-map-grid thead th').length`),5);
     assert.equal(await evaluate(`!!document.querySelector('#study-map-window-empty')`),true);
     assert.equal(await evaluate(`document.querySelector('.study-map-legend')`),null,'An empty window has no fabricated count scale');
+    assert.equal(await evaluate(`document.querySelector('[data-figure="study-map"]')`), null);
     await follow('#study-map-y-next');
     assert.equal(await evaluate(`document.querySelectorAll('#study-map-grid tbody tr').length`),3);
     await follow('#study-map-swap');
     assert.match(await evaluate(`document.querySelector('.study-map-axis-top > span').textContent`), /discretization/i);
+    await checkFigure('study-map', {sample:'reversed-map'});
+    await navigate(cases.precise + '?panel=map');
+    await mapReady();
+    const ticks = Array.from({length:8}, (_, i) => '298.1234567890123' + (i + 1));
+    await checkFigure('study-map', {save:true, sample:'precise-map', inspect(data) {
+      for (const tick of ticks) assert.ok(data.labels.includes(tick), 'Keep every digit of ' + tick + ' together');
+    }, checkCSV(text) {
+      const rows = text.trim().split('\r\n').slice(1);
+      assert.equal(rows.length, 64);
+      for (const [i, tick] of ticks.entries()) {
+        const row = '"' + (1000000000 + i) + '","' + tick + '"';
+        assert.equal(rows[i * 9], row + ',"1",' + row);
+      }
+    }});
+    await follow('#study-map-swap');
+    await checkFigure('study-map', {sample:'precise-inverted', inspect(data) {
+      for (const tick of ticks) assert.ok(data.labels.includes(tick));
+    }});
     await navigate(initialMap);
 
     const baselineCell = '#study-map-grid [data-map-count="2"]';

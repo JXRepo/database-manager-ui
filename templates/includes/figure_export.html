@@ -1,0 +1,47 @@
+{% load static %}
+<dialog class="figure-dialog" id="figure-dialog" aria-labelledby="figure-heading">
+  <header>
+    <h2 id="figure-heading">Export figure</h2>
+    <button id="figure-zoom" type="button" aria-pressed="false">Enlarge preview</button>
+    <button class="figure-close" type="button" aria-label="Close figure preview" autofocus>×</button>
+  </header>
+  <div class="figure-body">
+    <div class="figure-paper" aria-label="Figure preview" tabindex="0"></div>
+    <div class="figure-options">
+      <fieldset>
+        <legend>Print width</legend>
+        <div class="figure-widths">
+          <label><input type="radio" name="figure_width" value="85" checked>Single column <span>85 mm</span></label>
+          <label><input type="radio" name="figure_width" value="180">Double column <span>180 mm</span></label>
+        </div>
+      </fieldset>
+      <div class="figure-options-row">
+        <label><input id="figure-include-title" type="checkbox" checked> Include title</label>
+        <label><input id="figure-grayscale" type="checkbox"> Grayscale</label>
+        <label><input id="figure-include-note" type="checkbox" checked> Include explanatory note</label>
+        <label hidden><input id="figure-original-names" type="checkbox"> Include names and SVG tooltips</label>
+        <label>Panel letter <input type="text" id="figure-panel" maxlength="1" autocomplete="off"
+                 placeholder="a" aria-label="Optional panel letter"></label>
+      </div>
+      <p class="figure-scope"></p>
+      <div class="figure-key" hidden></div>
+      <p class="figure-note"></p>
+      <details class="figure-caption">
+        <summary>Suggested caption</summary>
+        <p id="figure-caption-text"></p>
+        <button type="button" aria-describedby="figure-caption-text">Copy caption</button>
+      </details>
+      <p class="figure-size"></p>
+      <div class="figure-downloads">
+        <button type="button" data-file="svg">Download SVG <span>Editable text</span></button>
+        <button type="button" data-file="png">Download PNG <span>600 dpi</span></button>
+        <button type="button" data-file="csv" hidden>Download CSV <span>Figure data</span></button>
+      </div>
+      <p class="figure-status" role="status"></p>
+    </div>
+  </div>
+</dialog>
+{% if not lazy_assets %}
+<script src="{% static 'assets/js/figure-files.js' %}" defer></script>
+<script src="{% static 'assets/js/figure-export.js' %}" defer></script>
+{% endif %}

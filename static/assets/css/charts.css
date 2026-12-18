@@ -123,7 +123,8 @@
 .charts-box-mark { fill: #d9e9f6; stroke: #347bb5; stroke-width: 2; }
 .charts-box-median { stroke: #284664; stroke-width: 3; }
 .charts-box-point { fill: #347bb5; stroke: #fff; stroke-width: 2; }
-.charts-bubble:hover .charts-bubble-mark, .charts-column:hover .charts-column-mark, .charts-heatmap-cell:hover .charts-heatmap-mark, .charts-box-selection:hover .charts-box-mark { opacity: .8; }
+.charts-column:hover .charts-column-mark, .charts-box-selection:hover .charts-box-mark { opacity: .8; }
+.charts-category-row:hover .charts-bubble-mark, .charts-heatmap-cell:hover .charts-heatmap-mark { stroke: #183e65; stroke-width: 2; }
 .charts-bubble:focus-visible, .charts-column:focus-visible, .charts-heatmap-cell:focus-visible, .charts-box-selection:focus-visible { outline: none !important; }
 .charts-bubble:focus-visible .charts-bubble-mark, .charts-column:focus-visible .charts-column-mark, .charts-heatmap-cell:focus-visible .charts-heatmap-mark, .charts-box-selection:focus-visible .charts-box-mark, .charts-box-selection:focus-visible .charts-box-point { stroke: #183e65; stroke-width: 3; }
 .charts-on-color { fill: #fff; }
@@ -141,9 +142,9 @@
 .charts-heatmap-type-labels { display: grid; grid-auto-rows: minmax(0, 1fr); align-items: center; gap: 3px; width: max-content; height: 100%; }
 .charts-heatmap-svg .charts-svg-label { line-height: 14px; }
 .charts-heatmap-svg .charts-svg-label:focus-visible { outline: 2px solid #659ad3; outline-offset: -2px; }
-.charts-heatmap-svg .charts-bar-count:not(.charts-on-color) { fill: #0c2032; }
+.charts-heatmap-svg .charts-bar-count:not(.charts-on-color) { fill: #000; }
 .charts-category-row:hover .charts-lollipop-dot, .charts-category-row:hover .charts-lollipop-stem { fill: #205f9a; stroke: #2c78bf; }
-.charts-category-row:hover .charts-bar-mark, .charts-category-row:hover .charts-bubble-mark, .charts-category-row:hover .charts-column-mark { opacity: .8; }
+.charts-category-row:hover .charts-bar-mark, .charts-category-row:hover .charts-column-mark { opacity: .8; }
 .charts-coverage-table th:first-child { width: 47%; }
 .charts-coverage-table th:not(:first-child), .charts-coverage-table td { width: 26.5%; }
 .charts-coverage-link { display: inline-flex; align-items: center; gap: 6px; }
@@ -170,7 +171,7 @@
 .charts-histogram-x-title { padding-left: 74px; padding-right: 24px; text-align: center; }
 .charts-bin-mark { fill: #6c98c1; }
 .charts-bin:hover .charts-bin-mark, .charts-bin:focus .charts-bin-mark { fill: #2c78bf; }
-.charts-bin-label { font: 18px Arial, sans-serif; fill: #607c99; }
+.charts-bin-label { font: 18px Arial, sans-serif; fill: #506884; }
 .charts-page .charts-distribution-caption { color: var(--charts-muted); font-size: 11px; margin-top: 8px; }
 .charts-plot-empty { min-height: 200px; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; }
 .charts-plot-empty strong { font-size: 13px; color: var(--charts-muted); font-weight: 400; }

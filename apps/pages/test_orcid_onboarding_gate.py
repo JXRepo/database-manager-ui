@@ -112,6 +112,21 @@ class ORCIDOnboardingGateTests(TestCase):
             fetch_redirect_response=False,
         )
 
+    def test_pending_pages_do_not_request_restricted_workspace_data(self):
+        """Allow session checks without redirecting the browser through the upload queue"""
+        for path in (reverse("orcid_setup_credentials"), reverse("home_logout"), reverse("logout")):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertContains(response, "assets/js/session-guard.js")
+                self.assertNotContains(response, "assets/js/upload-host.js")
+                self.assertNotContains(response, "assets/js/getting-started.js")
+        response = self.client.get(reverse("upload_jobs"))
+        self.assertRedirects(
+            response,
+            reverse("orcid_setup_credentials") + "?" + urlencode({"next": reverse("upload_jobs")}),
+            fetch_redirect_response=False,
+        )
+
     def test_setup_submission_is_allowed_through_the_gate(self):
         """
         Allow the initial credential form to return its own validation errors

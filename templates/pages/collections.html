@@ -26,7 +26,7 @@
         <input class="form-control" id="graph-start-query" type="search" name="q" placeholder="Search by title or identifier">
         <button class="btn btn-primary text-nowrap" type="submit">Find an object</button>
       </form>
-      <div class="collection-single-link">To explore multiple objects, select them in <a href="{% url 'search' %}">Search</a> or <a href="{% url 'json_data_list' %}">My Data</a> and choose <strong>Open selection in Graph</strong>.</div>
+      <div class="collection-single-link">To explore multiple objects, select them in <a href="{% url 'search' %}">Search</a> or <a href="{% url 'json_data_list' %}">My Data</a> and choose <strong>Open in Graph</strong>.</div>
     </section>
     {% else %}
     <section class="collection-intro" aria-labelledby="collections-heading">
@@ -65,7 +65,7 @@
       {% elif collection_query %}
       <p class="collection-empty">No collections match your search. <a href="{{ index_url }}">Show all collections</a></p>
       {% else %}
-      <div class="collection-empty"><h3>No saved collections yet</h3><p>Select data objects, choose <strong>Open selection in Graph</strong>, then save your selection with a name.</p></div>
+      <div class="collection-empty"><h3>No saved collections yet</h3><p>Select data objects, choose <strong>Open in Graph</strong>, then save your selection with a name.</p></div>
       {% endif %}
     </section>
     {% if not graph_home %}<p class="collection-single-link"><a href="{% url 'graph' %}">Open Graph</a> to explore connections starting from an individual record.</p>{% endif %}

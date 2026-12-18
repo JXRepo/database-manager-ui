@@ -1,13 +1,14 @@
 import json
 from collections import Counter
+from itertools import batched
 
-from django.db.models import Case, F, JSONField, Q, When
+from django.db.models import Case, F, When
 
 from apps.dyn_api.metadata_compat import metadata_view
-from .advanced_search import basic_search_content
-from .object_storage import ObjectJSONField
+from .advanced_search import basic_search_content, whole_word_matcher
 
 
+LISTING_BATCH_SIZE = 200
 PHASE_NAME_KEYS = ("phase_name", "name", "phase_identifier", "identifier")
 FILTER_FIELDS = (
     ("access", "Access", ()),
@@ -83,39 +84,41 @@ def listing_projection(data):
     return labels
 
 
+def _missing_sources(queryset, missing):
+    """Stream only the required originals in label order under the same live access filter"""
+    if not missing:
+        return
+    order = Case(*(When(pk=pk, then=index) for pk, index in missing.items()))
+    sources = queryset.filter(pk__in=missing).only("owner_id", "access_type", "uploaded_at", "data")
+    yield from sources.order_by(order).iterator(chunk_size=1)
+
+
 def listing_records(queryset, *, require_text=False):
-    """Select a complete projection or its source in the same ordered access query"""
+    """Batch compact labels even if a few records need original data for exact matches"""
     key = "search" if require_text else "phase"
-    missing = Q(**{f"collection_summary__listing__{key}__isnull": True})
     rows = queryset.defer("data", "collection_summary").annotate(list_fields=F("collection_summary__listing"))
-    # Avoid mentioning the binary column at all for complete metadata lists.
-    # A keyword search also needs long text that does not fit the projection.
-    fallback = require_text or queryset.filter(missing).exists()
-    if fallback:
-        rows = rows.annotate(
-            image=Case(When(missing, then=F("hdf5_payload")), output_field=ObjectJSONField()),
-            legacy=Case(When(missing, hdf5_payload__isnull=True, then=F("data")), output_field=JSONField()),
-        )
-    for obj in rows.iterator(chunk_size=1 if fallback else 100):
-        if not obj.list_fields or key not in obj.list_fields:
-            if fallback:
-                source = obj.image if obj.image is not None else obj.legacy
-            else:
-                # A concurrent edit can invalidate a previously complete list.
-                source = obj.data
-                obj.__dict__.pop("data", None)
-            obj.list_fields = metadata_view(source)
-            del source
-        elif require_text:
-            obj.keyword_text = obj.list_fields["search"]
-        if fallback:
-            del obj.image, obj.legacy
-        yield obj
-        del obj.list_fields
-        obj.__dict__.pop("keyword_text", None)
+    for batch in batched(rows.iterator(chunk_size=LISTING_BATCH_SIZE), LISTING_BATCH_SIZE):
+        missing = {row.pk: i for i, row in enumerate(batch) if key not in (row.list_fields or {})}
+        sources = _missing_sources(queryset, missing)
+        source = next(sources, None)
+        for obj in batch:
+            if obj.pk in missing:
+                if source is None or source.pk != obj.pk:
+                    # Deleted or no longer accessible. Keep the next source for its own row.
+                    continue
+                obj = source
+                obj.list_fields = metadata_view(obj.__dict__.pop("data"))
+            elif require_text:
+                obj.keyword_text = obj.list_fields["search"]
+            yield obj
+            del obj.list_fields
+            obj.__dict__.pop("keyword_text", None)
+            if obj is source:
+                # Exhaust the final database cursor here, before the transaction can end.
+                source = next(sources, None)
 
 
-def filter_my_data_objects(data_objects, query, *, prepare, results):
+def filter_my_data_objects(data_objects, query, *, prepare, normalize, results):
     """
     Filter owned objects and build dropdown choices with matching counts
 
@@ -130,6 +133,8 @@ def filter_my_data_objects(data_objects, query, *, prepare, results):
         Selected dropdown values from the GET request.
     prepare : callable
         Build the display row before releasing the current object's samples.
+    normalize : callable
+        Use the same title and identifier text as the common search filters.
     results : ObjectResults
         Count all matching objects and retain only the requested page.
 
@@ -138,6 +143,8 @@ def filter_my_data_objects(data_objects, query, *, prepare, results):
     dict
         Dropdown definitions and the unfiltered record count.
     """
+    find = query.get("find", "").strip()
+    matches_name = whole_word_matcher(find.split())
     selected = {}
     labels = {}
     counts = {}
@@ -164,6 +171,8 @@ def filter_my_data_objects(data_objects, query, *, prepare, results):
             if selected[name] and selected[name] not in names:
                 mismatched.add(name)
 
+        if find and not matches_name(normalize(data.get(key)) for key in ("title", "identifier")):
+            continue
         if not mismatched and results.includes_next_match():
             results.rows.append(prepare(obj, data=data))
         for name, names in values.items():
@@ -193,6 +202,7 @@ def filter_my_data_objects(data_objects, query, *, prepare, results):
 
     return {
         "my_data_filters": filters,
+        "my_data_find": find,
         "total_count": total_count,
-        "has_active_filters": any(selected.values()),
+        "has_active_filters": bool(find) or any(selected.values()),
     }

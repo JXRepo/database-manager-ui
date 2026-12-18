@@ -16,6 +16,8 @@
   const kind = graph.querySelector('#graph-node-kind');
   const status = graph.querySelector('#graph-status');
   const tabs = Array.from(graph.querySelectorAll('[role="tab"]'));
+  const matchBar = graph.querySelector('#graph-matches');
+  let matches = [];
   const layouts = JSON.parse(document.getElementById('graph-layouts').textContent);
   let view = graph.dataset.view;
   let width = svg.viewBox.baseVal.width;
@@ -46,7 +48,10 @@
     });
   };
   tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => showTab(index));
+    tab.addEventListener('click', () => {
+      showTab(index);
+      if (index === 1) query.focus({preventScroll: true});
+    });
     tab.addEventListener('keydown', event => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
@@ -104,7 +109,7 @@
     return {x: transform.e, y: transform.f, width: rect.width.baseVal.value, height: rect.height.baseVal.value};
   };
   const centerSelected = (readable = true) => {
-    const readableZoom = view === 'detailed' ? 1 : .75;
+    const readableZoom = view === 'detailed' ? 1 : .9;
     if (readable && zoom < readableZoom) setZoom(readableZoom);
     const point = nodePosition(selected);
     center(point.x + point.width / 2, point.y + point.height / 2);
@@ -124,6 +129,41 @@
     center(box.x + box.width / 2, box.y + box.height / 2);
     fitted = true;
   };
+  // Use the same live graph in both views, including the inspector and unsaved editor.
+  const expand = graph.querySelector('#graph-full-view');
+  const expanded = document.createElement('dialog');
+  if (expanded.showModal) {
+    expanded.className = 'graph-expanded';
+    expanded.setAttribute('aria-label', 'Full graph workspace');
+    const placeholder = document.createElement('div');
+    placeholder.hidden = true;
+    graph.before(placeholder, expanded);
+    expand.hidden = false;
+    const syncCanvas = () => fitted ? fit() : centerSelected(false);
+    const restorePanel = () => {
+      if (expanded.open || graph.parentNode !== expanded) return;
+      expanded.after(graph);
+      placeholder.hidden = true;
+      expand.querySelector('span').textContent = 'Full view';
+      expand.focus({preventScroll: true});
+      syncCanvas();
+    };
+    expand.addEventListener('click', () => {
+      if (expanded.open) {
+        expanded.close();
+        restorePanel();
+        return;
+      }
+      placeholder.style.height = graph.offsetHeight + 'px';
+      placeholder.hidden = false;
+      expanded.append(graph);
+      expand.querySelector('span').textContent = 'Exit full view';
+      expanded.showModal();
+      viewport.focus({preventScroll: true});
+      syncCanvas();
+    });
+    expanded.addEventListener('close', restorePanel);
+  }
 
   const setURLView = (url, mode) => {
     if (mode === 'detailed') url.searchParams.set('view', mode);
@@ -226,6 +266,7 @@
     }
     emphasize();
     showTab(0);
+    updateMatchBar();
     info.scrollTop = 0;
     graph.querySelector('#graph-link-fallback').hidden = true;
     if (bookmark && location.hash !== node.getAttribute('href')) {
@@ -278,27 +319,50 @@
   const searchWords = new Map(nodes.map((node, index) => [node.dataset.node, new Set(words(
     `${node.getAttribute('aria-label')} ${Array.from(panels[index].querySelectorAll('dt, dd')).map(item => item.textContent).join(' ')}`,
   ))]));
+  const updateMatchBar = () => {
+    const index = matches.indexOf(selected);
+    matchBar.hidden = index < 0 || matches.length < 2;
+    if (!matchBar.hidden) {
+      graph.querySelector('#graph-match-count').textContent = `${index + 1} of ${matches.length} matches`;
+    }
+  };
   const search = () => {
     const terms = words(query.value);
-    let count = 0;
+    const found = [];
     for (const result of results) {
       const id = result.dataset.result;
       const match = (!kind.value || byId.get(id).dataset.kind === kind.value)
         && terms.every(term => searchWords.get(id).has(term));
       result.hidden = !match;
-      if (match) count++;
+      if (match) found.push(byId.get(id));
     }
+    const count = found.length;
+    matches = terms.length || kind.value ? found : [];
+    updateMatchBar();
+    graph.querySelector('.graph-node-results').scrollTop = 0;
     graph.querySelector('#graph-node-count').textContent = `${count} of ${nodes.length} nodes`;
     graph.querySelector('#graph-no-nodes').hidden = count > 0;
   };
   query.addEventListener('input', search);
   kind.addEventListener('change', search);
-  graph.querySelector('#graph-clear-search').addEventListener('click', () => {
+  const clearSearch = () => {
     query.value = '';
     kind.value = '';
     search();
+  };
+  graph.querySelector('#graph-clear-search').addEventListener('click', () => {
+    clearSearch();
     query.focus();
   });
+  graph.querySelector('#graph-match-clear').addEventListener('click', () => {
+    clearSearch();
+    selected.focus({preventScroll: true});
+  });
+  for (const [direction, step] of [['previous', -1], ['next', 1]]) {
+    graph.querySelector('#graph-match-' + direction).addEventListener('click', () => {
+      if (matches.length) select(matches[(matches.indexOf(selected) + matches.length + step) % matches.length]);
+    });
+  }
   query.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -323,12 +387,19 @@
     setZoom(zoom * Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * .005), {x: event.clientX, y: event.clientY});
   }, {passive: false});
   viewport.addEventListener('keydown', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      showTab(1);
+      query.focus();
+      query.select();
+      return;
+    }
     if (event.target !== viewport) return;
-    if (['+', '=', '-', '0', '/'].includes(event.key)) event.preventDefault();
+    if (['+', '=', '-', '0'].includes(event.key)) event.preventDefault();
     if (['+', '='].includes(event.key)) setZoom(zoom * 1.25);
     if (event.key === '-') setZoom(zoom / 1.25);
     if (event.key === '0') fit();
-    if (event.key === '/') { showTab(1); query.focus(); }
   });
   let drag = null;
   viewport.addEventListener('pointerdown', event => {
@@ -380,7 +451,7 @@
   });
 
   // Export plain SVG text instead of HTML foreignObject labels so PNG and standalone SVG render consistently.
-  const exportSVG = () => {
+  const portableGraph = () => {
     const clone = svg.cloneNode(true);
     const {width, height, positions, paths} = layouts[view];
     clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -391,7 +462,7 @@
     clone.removeAttribute('style');
     clone.removeAttribute('class');
     clone.removeAttribute('aria-labelledby');
-    clone.style.fontFamily = 'Arial, sans-serif';
+    clone.setAttribute('font-family', 'Arial, Helvetica, sans-serif');
     const background = document.createElementNS(ns, 'rect');
     background.setAttribute('width', width);
     background.setAttribute('height', height);
@@ -401,6 +472,9 @@
     title.textContent = `Relationships: ${nodes[0].querySelector('.relationship-label').textContent}`;
     clone.prepend(title);
     clone.querySelectorAll('.relationship-port, .relationship-draft, .relationship-edge-hit, .graph-path-hit, .graph-fold-card, .graph-fold-count').forEach(element => element.remove());
+    clone.querySelectorAll('[aria-controls], [tabindex], [data-object-pk]').forEach(item => {
+      for (const attr of ['aria-controls', 'tabindex', 'data-object-pk', 'data-legacy-node']) item.removeAttribute(attr);
+    });
     clone.querySelectorAll('.relationship-edge').forEach((edge, index) => {
       const manual = edge.hasAttribute('data-manual-id');
       edge.setAttribute('d', paths[index]);
@@ -409,21 +483,23 @@
       edge.removeAttribute('tabindex');
       edge.removeAttribute('role');
       edge.setAttribute('fill', 'none');
-      edge.setAttribute('stroke', manual ? '#8054a8' : edge.dataset.origin === 'Calculated' ? '#c36b10' : '#688ac0');
-      edge.setAttribute('stroke-width', manual ? '2.5' : '1.5');
+      edge.setAttribute('stroke', manual ? '#70438e' : edge.dataset.origin === 'Calculated' ? '#a64b0b' : '#4d709c');
+      edge.setAttribute('stroke-width', manual ? '2.5' : '1.8');
       if (manual) edge.setAttribute('stroke-dasharray', '6 4');
+      else if (edge.dataset.origin === 'Calculated') edge.setAttribute('stroke-dasharray', '2 3');
+      edge.removeAttribute('data-manual-id');
     });
     const colors = {record: ['#edf3ff', '#90ace0'], collection: ['#edf3ff', '#90ace0'],
       reference: ['#f8f4fc', '#d6c8e4'], missing: ['#f5f6f8', '#c9d1dc'], phase: ['#f2f8f5', '#bbd9c9'],
       model: ['#f8f4fc', '#d6c8e4'], output: ['#fff8ee', '#e8d6b9'], loading: ['#eef8fa', '#b8dbe0']};
     const measure = document.createElement('canvas').getContext('2d');
-    const prefix = (text, suffix = '') => {
+    const prefix = (text, suffix = '', available = 204) => {
       const characters = Array.from(text.slice(0, 1024));
       let low = 0;
       let high = Math.min(characters.length, 256);
       while (low < high) {
         const middle = Math.ceil((low + high) / 2);
-        if (measure.measureText(characters.slice(0, middle).join('') + suffix).width <= 204) low = middle;
+        if (measure.measureText(characters.slice(0, middle).join('') + suffix).width <= available) low = middle;
         else high = middle - 1;
       }
       return characters.slice(0, low).join('');
@@ -442,9 +518,15 @@
       node.querySelector('rect').setAttribute('stroke', stroke);
       node.querySelector('rect').setAttribute('stroke-width', '1.5');
       const category = node.querySelector('text');
-      category.setAttribute('fill', '#68778d');
-      category.setAttribute('font-size', '11');
-      node.querySelector('.relationship-divider').setAttribute('stroke', '#d8e1ec');
+      category.setAttribute('fill', '#42556e');
+      category.setAttribute('font-size', '12');
+      measure.font = '12px Arial';
+      const available = node.hasAttribute('data-record-access') ? 136 : 204;
+      if (measure.measureText(category.textContent).width > available) {
+        category.textContent = prefix(category.textContent, '…', available) + '…';
+      }
+      node.querySelector('g text')?.setAttribute('font-size', '12');
+      node.querySelector('.relationship-divider').setAttribute('stroke', '#c4d2e0');
       node.querySelector('.relationship-divider').setAttribute('stroke-width', '1');
       const label = node.querySelector('.relationship-title-box');
       let remaining = label.textContent.trim().replace(/\s+/g, ' ');
@@ -466,7 +548,7 @@
       const preview = node.querySelector('.relationship-preview');
       if (preview && view === 'detailed') {
         Array.from(preview.querySelectorAll('.relationship-preview-item')).forEach((item, index) => {
-          for (const [selector, size, y, color] of [['span', 10, 91, '#68778d'], ['strong', 12, 105, '#354665']]) {
+          for (const [selector, size, y, color] of [['span', 12, 91, '#465a72'], ['strong', 12, 105, '#233955']]) {
             const full = item.querySelector(selector).textContent.trim().replace(/\s+/g, ' ');
             measure.font = `${size}px Arial`;
             const visible = measure.measureText(full.slice(0, 1024)).width <= 204 && full.length <= 1024 ? full : prefix(full, '…') + '…';
@@ -485,9 +567,116 @@
         });
       }
       preview?.remove();
+      const group = document.createElementNS(ns, 'g');
+      for (const attr of ['data-node', 'data-kind', 'data-record-access']) {
+        if (node.hasAttribute(attr)) group.setAttribute(attr, node.getAttribute(attr));
+      }
+      group.append(...node.childNodes);
+      node.replaceWith(group);
     }
-    return new Blob([new XMLSerializer().serializeToString(clone)], {type: 'image/svg+xml;charset=utf-8'});
+    return clone;
   };
+  const exportSVG = () => new Blob([new XMLSerializer().serializeToString(portableGraph())],
+    {type: 'image/svg+xml;charset=utf-8'});
+  const printSizes = width => {
+    // At least 5 pt for the smallest labels, even on graphs with many levels.
+    const minimum = (width * 5 / 12 + 18) * 25.4 / 72;
+    if (minimum <= 85) return [[85, 'Single column'], [180, 'Double column']];
+    const base = minimum <= 180 ? 180 : Math.ceil(minimum / 10) * 10;
+    return [[base, base === 180 ? 'Double column' : 'Large format'],
+      [Math.ceil(base * 1.25 / 10) * 10, 'Larger labels']];
+  };
+  // Keep the mapping beside the preview. Only the chosen labels go into this copy.
+  function applyPrintLabels(picture, sheet) {
+    const kinds = new Map([
+      ['record', 'Object'], ['collection', 'Collection'], ['creator', 'Creator'],
+      ['reference', 'Reference'], ['job', 'Job'], ['geometry_origin', 'Origin'],
+    ]);
+    const indices = new Map();
+    // The graph title, edges and individual preview fields can also contain names.
+    for (const tooltip of picture.querySelectorAll('title')) tooltip.remove();
+    for (const node of picture.querySelectorAll('.print-node')) {
+      const kind = kinds.get(node.dataset.kind);
+      if (!kind) continue;
+      const number = (indices.get(kind) || 0) + 1;
+      indices.set(kind, number);
+      const code = kind + ' ' + number;
+      const original = byId.get(node.dataset.node).querySelector('.relationship-label').textContent.trim();
+      const label = sheet.label(code, original, 202, 1, 15, true)[0];
+      // Retain the relationship heading and replace the title and identifying fields.
+      const [, name, ...details] = node.querySelectorAll(':scope > text');
+      for (const field of details) field.remove();
+      name.textContent = label;
+      name.setAttribute('font-weight', '400');
+      const height = Number(node.querySelector('rect').getAttribute('height'));
+      name.setAttribute('y', String(26 + (height - 26) / 2 + 5));
+    }
+  }
+
+  const print = graph.querySelector('#graph-print');
+  if (window.FigureExport) {
+    print.hidden = false;
+    print.addEventListener('click', () => {
+      graph.querySelector('.graph-download').open = false;
+      const {width: fullWidth, height: fullHeight} = layouts[view];
+      const source = portableGraph();
+      const title = graph.dataset.collection ? 'Current graph page' : 'Complete object graph';
+      const restricted = !!source.querySelector('[data-record-access="private"],[data-record-access="shared"]')
+        || !!graph.dataset.collection;
+      const kinds = [[graph.dataset.collection ? 'Collection' : 'Recorded', '#4d709c', 'none']];
+      if (edges.some(edge => edge.dataset.origin === 'Calculated')) kinds.push(['Calculated', '#a64b0b', '2 3']);
+      if (edges.some(edge => edge.hasAttribute('data-manual-id'))) kinds.push(['Manual', '#70438e', '6 4']);
+      // Avoid duplicate marker IDs when the paper preview and live panel are both in the document.
+      for (const marker of source.querySelectorAll('marker')) marker.id = 'print-' + marker.id;
+      for (const edge of source.querySelectorAll('[marker-end]')) {
+        edge.setAttribute('marker-end', edge.getAttribute('marker-end').replace('#', '#print-'));
+      }
+      for (const node of source.querySelectorAll('[data-node]')) {
+        if (node.hasAttribute('data-record-access')) {
+          node.querySelector(':scope > g')?.remove();
+        }
+        node.setAttribute('class', 'print-node');
+      }
+      for (const child of source.querySelectorAll('[class]:not(.print-node)')) child.removeAttribute('class');
+      FigureExport.open({
+        title, name: (graph.dataset.collection ? 'collection-page-' : 'object-graph-') + view,
+        scope: restricted ? 'Contains private information. Check all names and labels before sharing.'
+          : 'Public object. Check names and metadata before sharing.',
+        private: restricted, graph: true,
+        note: 'Short labels replace names and hide tooltips. Other metadata stays visible. Including names restores full SVG tooltips and may reveal identifiers or manual link text.',
+        widths: printSizes(fullWidth), pixelLimit: 16000000, densities: [600, 450, 300],
+        draw(sheet) {
+          const scale = sheet.inner / fullWidth;
+          const y = sheet.heading(title, `${nodes.length} nodes · ${edges.length} connections · ${view === 'compact' ? 'Compact' : 'Detailed'} view`);
+          let cursor = sheet.pad;
+          for (const [label, color, pattern] of kinds) {
+            sheet.line(cursor, y - 2, cursor + 18, y - 2, color, 1, {'stroke-dasharray': pattern});
+            sheet.text(cursor + 22, y, label);
+            cursor += 38 + FigureExport.length(label);
+          }
+          const picture = sheet.add('g', {transform: `translate(${sheet.pad} ${y + 6}) scale(${scale})`});
+          picture.append(...source.cloneNode(true).childNodes);
+          if (!sheet.originalNames) applyPrintLabels(picture, sheet);
+          // Editor labels can also contain endpoint names and the user's link text.
+          for (const element of picture.querySelectorAll('*')) {
+            for (const attr of element.getAttributeNames()) {
+              if (attr.startsWith('aria-') || attr.startsWith('data-')) element.removeAttribute(attr);
+            }
+          }
+          let bottom = y + 6 + fullHeight * scale;
+          const text = graph.dataset.collection
+            ? 'Only this graph page is shown. Group membership does not establish a scientific relationship.'
+            : 'All branches are shown, including those folded in the interactive view.';
+          sheet.setCaption(`${title} with ${nodes.length} nodes and ${edges.length} connections in the ${view} view.`, text,
+            !sheet.originalNames && 'Short labels identify records within this figure.',
+            kinds.some(([label]) => label === 'Calculated') && 'Dotted lines mark calculations.',
+            kinds.some(([label]) => label === 'Manual') && 'Dashed lines mark user annotations.');
+          if (sheet.includeNote) bottom = sheet.paragraph(bottom + 10, text) - 6;
+          sheet.finish(bottom);
+        },
+      });
+    });
+  }
   const download = (blob, extension, mode = view) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -523,8 +712,7 @@
       canvas.width = Math.max(1, Math.floor(exportWidth * scale));
       canvas.height = Math.max(1, Math.floor(exportHeight * scale));
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-      if (!blob) throw new Error('Empty image');
+      const blob = await FigureFiles.png(canvas, canvas.width * 1000 / printSizes(exportWidth)[0][0]);
       download(blob, 'png', exportView);
       graph.querySelector('.graph-download').open = false;
       announce(`${graph.dataset.collection ? 'Current graph page' : 'Complete graph'} downloaded as PNG (${canvas.width} × ${canvas.height}). SVG retains vector detail at any size.`);
@@ -540,6 +728,8 @@
   graph.addEventListener('keydown', event => {
     const menu = graph.querySelector('.graph-download');
     if (event.key === 'Escape' && menu.open) {
+      event.preventDefault();
+      event.stopPropagation();
       menu.open = false;
       menu.querySelector('summary').focus();
     }

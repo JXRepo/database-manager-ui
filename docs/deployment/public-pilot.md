@@ -443,6 +443,24 @@ Do not add any public bootstrap route for administrator creation.
 - Neither free tier provides a production-grade uptime or backup guarantee for this pilot
 - No pilot data should be assumed recoverable if the Supabase project is deleted
 
+### Distinguish a failed wake from an application error
+
+Compare the running revision with the intended Git commit in the
+[Render deployment log](https://render.com/docs/deploys). A successful build
+can still time out during startup. Check the home page and `/healthz/`
+on the deployed origin. Allow for a [free service waking up](https://render.com/docs/free).
+
+* HTTP 200 with `{"status":"ok"}` means Django completed a database query.
+  Verify the revision and the user workflow separately.
+* HTTP 503 with `{"status":"unavailable"}` comes from the readiness view
+  when the database query fails. Check application logs, database availability
+  and connection settings in a private operator session.
+* An empty HTTP 503 with `x-render-routing: hibernate-wake-error` is a
+  different response. Check [Render status](https://status.render.com/)
+  for the configured region and instance type. Pause retries if the host
+  rate limits requests. Once service resumes, check the live commit again
+  and redeploy the intended revision if it is still missing.
+
 ## Readiness and restore checks
 
 Run `python manage.py check --deploy` with the production configuration in a
@@ -551,13 +569,19 @@ deployment; verify the running release and its authenticated workflow separately
 Before allowing external users, use approved test accounts on the target host.
 
 1. Confirm the deployed revision, TLS origin, health check, disabled debug
-   pages and redirects from protected pages when signed out.
+   pages and redirects from protected pages when signed out. Open **Preview
+   example figure** on the home page. Check 300 K and 350 K, save both SVG
+   and PNG, and confirm the synthetic label survives export.
 2. Register through an authorized inbox. Check a wrong code first, then the
    correct one. Exercise both existing and new ORCID identities with test iDs.
    Complete password recovery and reject reuse of the link.
 3. Use two browsers. Check concurrent login, remote sign out and signing out
    from a second tab. Confirm that a revoked browser cannot download a file.
-4. Upload synthetic private, shared and public objects. Verify exact JSON,
+4. Download the example separately for each test account. Verify that each
+   file creates two private objects, reusing a file triggers the duplicate
+   check, and only the owner can see the new objects. Select the pair in
+   My Data and compare all six samples per curve in Study. Remove the practice
+   records. Upload synthetic private, shared and public objects. Verify exact JSON,
    charts and collection behavior as owner, recipient and unrelated user.
    Remove a grant, make a public object private and repeat checks from old links.
 5. Exercise a rejected batch, duplicate identifiers, quotas, worker interruption

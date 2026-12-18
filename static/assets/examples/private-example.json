@@ -1,0 +1,72 @@
+[
+  {
+    "title": "Synthetic example at 300 K",
+    "description": "Invented values for learning how to upload and compare records. No material measurements.",
+    "creator": ["Example Author"],
+    "creator_affiliation": ["Example Institute"],
+    "date": "2026-01-01",
+    "shared_with": [{"access_type": "c"}],
+    "rights": "Example only",
+    "rights_holder": ["Example Author"],
+    "software": "Example Solver",
+    "software_version": "1.0",
+    "system": "Example System",
+    "system_version": "1.0",
+    "processor_specifications": "Example CPU",
+    "input_path": "inputs/300K",
+    "results_path": "results/300K",
+    "RVE_size": [1, 1, 1],
+    "RVE_continuity": false,
+    "discretization_type": "Structured",
+    "discretization_unit_size": [1, 1, 1],
+    "discretization_count": 1,
+    "global_temperature": 300,
+    "mechanical_BC": [
+      {"vertex_list": ["V000"], "constraints": ["fixed", "free", "free"]}
+    ],
+    "phase": [
+      {"phase_name": "Example phase", "constitutive_model": {"elastic_model_name": "Hooke"}}
+    ],
+    "stress": {"equivalent_stress": [0, 31, 62, 93, 124, 155]},
+    "total_strain": {"equivalent_strain": [0, 0.0005, 0.001, 0.0015, 0.002, 0.0025]},
+    "units": {
+      "Stress": "MPa", "Strain": 1, "Length": "mm", "Force": "N",
+      "Angle": "Radian", "Temperature": "K"
+    }
+  },
+  {
+    "title": "Synthetic example at 350 K",
+    "description": "Invented values for learning how to upload and compare records. No material measurements.",
+    "creator": ["Example Author"],
+    "creator_affiliation": ["Example Institute"],
+    "date": "2026-01-01",
+    "shared_with": [{"access_type": "c"}],
+    "rights": "Example only",
+    "rights_holder": ["Example Author"],
+    "software": "Example Solver",
+    "software_version": "1.0",
+    "system": "Example System",
+    "system_version": "1.0",
+    "processor_specifications": "Example CPU",
+    "input_path": "inputs/350K",
+    "results_path": "results/350K",
+    "RVE_size": [1, 1, 1],
+    "RVE_continuity": false,
+    "discretization_type": "Structured",
+    "discretization_unit_size": [1, 1, 1],
+    "discretization_count": 1,
+    "global_temperature": 350,
+    "mechanical_BC": [
+      {"vertex_list": ["V000"], "constraints": ["fixed", "free", "free"]}
+    ],
+    "phase": [
+      {"phase_name": "Example phase", "constitutive_model": {"elastic_model_name": "Hooke"}}
+    ],
+    "stress": {"equivalent_stress": [0, 28, 56, 84, 112, 140]},
+    "total_strain": {"equivalent_strain": [0, 0.0005, 0.001, 0.0015, 0.002, 0.0025]},
+    "units": {
+      "Stress": "MPa", "Strain": 1, "Length": "mm", "Force": "N",
+      "Angle": "Radian", "Temperature": "K"
+    }
+  }
+]

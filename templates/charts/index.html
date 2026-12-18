@@ -1,7 +1,10 @@
 {% extends "layouts/base.html" %}
 {% load static %}
 {% block title %}Charts{% endblock title %}
-{% block extrastyle %}<link rel="stylesheet" href="{% static 'assets/css/charts.css' %}">{% endblock extrastyle %}
+{% block extrastyle %}
+<link rel="stylesheet" href="{% static 'assets/css/charts.css' %}">
+{% if chart_figures %}<link rel="stylesheet" href="{% static 'assets/css/figure-export.css' %}">{% endif %}
+{% endblock extrastyle %}
 {% block loader %}<div class="loader-bg" style="display: none" aria-hidden="true"></div>{% endblock loader %}
 {% block content %}
 <main class="pc-container charts-page">
@@ -138,5 +141,12 @@
     {% endif %}{% endblock charts_workspace %}
   </div>
 </main>
+{% if chart_figures %}
+  <div id="chart-figure-scope" hidden data-scope="{{ scope }}" data-private="{{ include_private|yesno:'yes,no' }}" data-total="{{ total_objects }}">
+    {{ chart_figures|json_script:"chart-figures" }}
+  </div>
+  {% include "includes/figure_export.html" %}
+  <script src="{% static 'assets/js/chart-figures.js' %}" defer></script>
+{% endif %}
 {% endblock content %}
 {% block extra_js %}<script src="{% static 'assets/js/charts.js' %}" defer></script>{% endblock extra_js %}

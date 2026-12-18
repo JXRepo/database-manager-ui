@@ -584,6 +584,27 @@ def basic_search_content(data, *, limit=None):
     return " ".join(values)
 
 
+def whole_word_matcher(terms):
+    """Prepare literal case insensitive word boundaries once per search"""
+    words = {term.casefold() for term in terms}
+    patterns = [(word, re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)")) for word in words]
+
+    def matches(values):
+        if not patterns:
+            return True
+        remaining = patterns
+        for value in values:
+            text = value.casefold()
+            # Most records miss a term. Skip the boundary scan for absent text.
+            remaining = [(word, pattern) for word, pattern in remaining
+                         if word not in text or not pattern.search(text)]
+            if not remaining:
+                return True
+        return False
+
+    return matches
+
+
 def matches_whole_words(values, terms):
     """
     Require every complete search term among the supplied text values
@@ -603,16 +624,7 @@ def matches_whole_words(values, terms):
     bool
         Whether every term appears as a complete word, or no terms were supplied.
     """
-    remaining = [re.compile(r"(?<!\w)" + re.escape(term.casefold()) + r"(?!\w)")
-                 for term in set(terms)]
-    if not remaining:
-        return True
-    for value in values:
-        text = value.casefold()
-        remaining = [pattern for pattern in remaining if not pattern.search(text)]
-        if not remaining:
-            return True
-    return False
+    return whole_word_matcher(terms)(values)
 
 
 def _matches_condition(data, condition):

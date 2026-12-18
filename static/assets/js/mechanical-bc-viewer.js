@@ -1136,14 +1136,14 @@ function renderMechanicalBcViewer() {
   }
 
   const wholeItems = items.map((item, index) => ({item, index}))
-    .filter(({item}) => item.target_type === "Whole cube" && !item.is_tensor_load && item.is_defined !== false);
+    .filter(({item}) => item.target_type === "Whole cube" && !item.is_tensor_load && item.projection_supported);
   const state = createScene(container, wholeItems.length > 0);
   const hasWholeCondition = items.some(item => item.target_type === "Whole cube" && item.is_defined !== false);
   const materials = createMaterials(hasWholeCondition);
   const selectableMeshes = [];
   const tooltip = createTooltip(container);
   const tensorItems = items.filter(item => item.is_tensor_load);
-  const scalarItems = items.filter(item => !item.is_tensor_load && item.is_defined !== false);
+  const scalarItems = items.filter(item => !item.is_tensor_load && item.is_defined && item.projection_supported);
   const legend = container.closest('.bc-layout').querySelector('.bc-legend');
   const localItems = scalarItems.filter(item => item.target_type !== 'Whole cube');
   const localLoadLegend = legend.firstElementChild;
@@ -1166,7 +1166,7 @@ function renderMechanicalBcViewer() {
       .map(vertex => String(vertex).toUpperCase()));
     addVertexLabels(state.root, VERTICES.filter(vertex => namedVertices.has(vertex)));
   }
-  drawBoundaryConditions(items.filter(item => !item.is_tensor_load), state.root, materials, selectableMeshes);
+  drawBoundaryConditions(scalarItems, state.root, materials, selectableMeshes);
   if (wholeItems.length) createWholeCubeControls(container, wholeItems, state, materials, tooltip);
   const staticMeshCount = selectableMeshes.length;
   function highlight(component) {

@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from django.core.paginator import Paginator
 from django.urls import reverse
 
-from .advanced_search import matches_whole_words
+from .advanced_search import whole_word_matcher
 
 
 STUDY_PARAMETERS = {"compare", "panel", "member_q", "members_page", "differences",
@@ -198,13 +198,14 @@ def build_study_workspace_context(objects, context, params, *, base_url, collect
         record["reference_url"] = url(compare=",".join(map(str, reordered)), edge=None, candidates_page=None)
         record["is_reference"] = record["pk"] == ids[0]
     query = state.get("member_q", "")
+    matches_member = whole_word_matcher(query.split())
     members = context["manual_member_summaries"]
     matching = []
     for member in members:
         if map_member_ids is not None and member["pk"] not in map_member_ids:
             continue
         values = (member.get(key, "") for key in ("title", "identifier", "software", "phase", "creator", "loading"))
-        if not matches_whole_words(values, query.split()):
+        if not matches_member(values):
             continue
         row = dict(member)
         row["selected"] = member["pk"] in ids

@@ -342,6 +342,22 @@ class DiscoveryTests(TestCase):
         self.assertLessEqual(cell["height"], 68)
         self.assertEqual(cell["count"], 210000)
 
+    def test_heatmap_counts_are_readable_at_intermediate_shades(self):
+        """Check the black or white count against the rounded color actually drawn"""
+        target = {"type": "force", "mode": "static"}
+        matrix = {"types": [{"label": "force"}], "modes": [{"label": "static"}, {"label": "other"}],
+                  "pairs": [target, {"type": "force", "mode": "other", "count": 1000}]}
+        for count in range(1001):
+            target["count"] = count
+            cell = heatmap_plot(matrix)["cells"][0]
+            red, green, blue = bytes.fromhex(cell["color"][1:])
+            luminance = sum(
+                weight * ((value / 255 + .055) / 1.055) ** 2.4
+                for value, weight in zip((red, green, blue), (.2126, .7152, .0722))
+            )
+            contrast = 1.05 / (luminance + .05) if cell["dark"] else (luminance + .05) / .05
+            self.assertGreaterEqual(contrast, 4.5, (count, cell["color"]))
+
     def test_large_discrete_values_and_half_steps_keep_exact_visible_labels(self):
         baseline = 10 ** 50
         for i in [0, 1]:

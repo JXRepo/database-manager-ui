@@ -9,7 +9,7 @@ from django.urls import reverse
 from unittest.mock import patch
 
 from apps.dyn_api.metadata_compat import metadata_view
-from .models import JSONData
+from .models import JSONData, JSONDataQuerySet
 from .views import _is_number_value
 
 
@@ -75,8 +75,10 @@ class SearchCapacityTests(TestCase):
         private.shared_users.add(self.viewer)
         for user, route, params in (
             (self.owner, "json_data_list", {"phase": "gold", "creator": "maria"}),
+            (self.owner, "json_data_list", {"find": "Listing example"}),
             (self.viewer, "share", {}),
             (self.viewer, "search", {"access": "shared_with_me"}),
+            (self.viewer, "search", {"access": "shared_with_me", "keyword": "example"}),
             (self.viewer, "search", {"title": "listing", "creator": "Metals", "software": "lammps"}),
         ):
             with self.subTest(route=route, params=params):
@@ -87,6 +89,12 @@ class SearchCapacityTests(TestCase):
                 if route != "share":
                     self.assertContains(response, "atomistic")
                 self.assertFalse(any("hdf5_payload" in row["sql"] for row in captured))
+                for query in captured:
+                    sql = query["sql"]
+                    if "list_fields" in sql or "object_labels" in sql:
+                        for field in ("password", "email", "first_name", "last_name", "last_login",
+                                      "identifier_fingerprint", "source_json_digest"):
+                            self.assertNotIn(f'"{field}"', sql)
         private.shared_users.clear()
         self.assertNotContains(self.client.get(reverse("search"), {"title": "listing"}), "Listing example")
 
@@ -103,6 +111,56 @@ class SearchCapacityTests(TestCase):
         self.assertContains(response, "after-update")
         self.assertContains(response, "x" * 14000)
         self.assertNotContains(response, "complex-fields")
+
+    def test_a_long_record_keeps_ordinary_rows_batched_and_out_of_payload_queries(self):
+        """Do not reduce every fetch to one object when a few descriptions are long"""
+        first = JSONData.objects.create(owner=self.viewer, data={"title": "Quartz first"})
+        long = JSONData.objects.create(owner=self.viewer, data={"title": "Quartz " + "X" * 10000})
+        recent = JSONData.objects.create(owner=self.viewer, data={"title": "Quartz recent"})
+        original = JSONDataQuerySet.iterator
+        sizes = []
+
+        def watch(rows, chunk_size=None):
+            if "list_fields" in rows.query.annotations:
+                sizes.append(chunk_size)
+            return original(rows, chunk_size=chunk_size)
+
+        for path, query in (("search", {"access": "my_data", "keyword": "quartz"}),
+                            ("json_data_list", {"find": "quartz"})):
+            with self.subTest(path=path), patch.object(JSONDataQuerySet, "iterator", watch):
+                sizes.clear()
+                with CaptureQueriesContext(connection) as captured:
+                    response = self.client.get(reverse(path), query)
+                self.assertEqual([row.pk for row in response.context["data_objects"]],
+                                 [recent.pk, long.pk, first.pk])
+                self.assertTrue(sizes and min(sizes) > 1)
+                images = [query["sql"] for query in captured if "hdf5_payload" in query["sql"]]
+                self.assertEqual(len(images), 1)
+                self.assertNotIn("list_fields", images[0])
+
+    def test_revocation_before_source_read_does_not_replace_a_missing_record_with_its_neighbor(self):
+        """Reapply permissions for large records and retain the displayed order after a withdrawal"""
+        earlier, withdrawn, later = [
+            JSONData.objects.create(owner=self.owner, data={"title": f"Quartz {i}", "keywords": ["q" * 10000]})
+            for i in range(3)
+        ]
+        for obj in (earlier, withdrawn, later):
+            obj.shared_users.add(self.viewer)
+        called = False
+
+        def revoke(execute, sql, params, many, context):
+            nonlocal called
+            if "hdf5_payload" in sql and not called:
+                called = True
+                withdrawn.shared_users.remove(self.viewer)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(revoke):
+            response = self.client.get(reverse("search"), {"keyword": "quartz", "access": "shared_with_me"})
+        self.assertTrue(called)
+        self.assertEqual([row.pk for row in response.context["data_objects"]], [later.pk, earlier.pk])
+        self.assertNotContains(response, "Quartz 1")
+        self.assertEqual(response.context["result_count"], 2)
 
     def test_keyword_lookup_uses_complete_short_text_and_reads_only_large_or_stale_records(self):
         from .object_hdf5 import decode_object

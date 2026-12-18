@@ -1097,7 +1097,8 @@ describe('advanced search controls in Chromium', {skip: !existsSync(chromiumPath
     const bootstrap = readFileSync(join(__dirname, '../../static/assets/css/plugins/bootstrap.min.css'), 'utf8');
     for (const [filename, selector] of [['data_list.html', 'summary-value'], ['search.html', 'summary-title-row']]) {
       const template = readFileSync(join(__dirname, '../../templates/pages', filename), 'utf8');
-      const styles = [...template.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
+      const styles = readFileSync(join(__dirname, '../../static/assets/css/object-results.css'), 'utf8') +
+        [...template.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
       for (const width of [1440, 390]) {
         const evaluate = await page(t, '', width);
         const owner = filename === 'search.html' ? 'researcher'.repeat(16) : 'browser-qa-viewer';

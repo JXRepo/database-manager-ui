@@ -99,6 +99,11 @@ class StudyMapBrowserTests(StaticLiveServerTestCase):
             records[key] = record
         hidden = JSONData.objects.create(owner=other, data={"title": "SECRET inaccessible response"})
         collection.members.add(hidden)
+        precise = ResearchCollection.objects.create(owner=viewer, title="Closely spaced coordinates")
+        for index in range(8):
+            data = dict(template, identifier=f"precise-{index}", global_temperature=f"298.1234567890123{index + 1}",
+                        discretization_count=1_000_000_000 + index)
+            precise.members.add(JSONData.objects.create(owner=viewer, data=data, size_bytes=len(json.dumps(data).encode())))
         preparing_collection = ResearchCollection.objects.create(owner=viewer, title="Preparing a parameter study")
         preparing_collection.members.add(*records.values())
         for index in range(10):
@@ -124,6 +129,7 @@ class StudyMapBrowserTests(StaticLiveServerTestCase):
         cases.update(
             collection=reverse("collection_detail", args=[collection.pk]),
             empty=reverse("collection_detail", args=[empty_collection.pk]),
+            precise=reverse("collection_detail", args=[precise.pk]),
             preparing=reverse("collection_detail", args=[preparing_collection.pk]),
             temporary=temporary.url, total=len(records), hidden=hidden.pk,
         )

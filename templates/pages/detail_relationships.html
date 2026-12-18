@@ -1,4 +1,5 @@
 {% load static %}
+{% if relationship_graph.count and not relationship_graph.is_collection %}{% include 'includes/figure_export.html' %}{% endif %}
 {% if not relationship_graph.is_collection %}<script src="{% static 'assets/js/graph-branches.js' %}" defer></script>{% endif %}
 <script src="{% static 'assets/js/detail-relationships.js' %}" defer></script>
 <section class="relationship-panel" id="detail-relationships" aria-label="Graph workspace" data-object="{{ data_object.pk }}" data-context="{{ graph_context }}" data-view="{{ relationship_graph.view }}"{% if relationship_graph.is_collection %} data-collection="true"{% if object_total <= 8 %} data-fit-overview="true"{% endif %} data-context-compact="{{ graph_context_compact }}" data-context-detailed="{{ graph_context_detailed }}" data-export-name="{{ graph_export_name }}"{% if selection_token %} data-temporary="true"{% endif %}{% endif %}>
@@ -13,6 +14,12 @@
     </div>
     {% endif %}
     {% if manual_editor %}<a href="#manual-relationships" id="graph-add-relationship" class="graph-manual-add">Add relationship</a>{% else %}<span class="relationship-readonly">Read only</span>{% endif %}
+    {% if relationship_graph.count %}
+    <button id="graph-full-view" class="graph-full-view" type="button" aria-haspopup="dialog" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4"/></svg>
+      <span>Full view</span>
+    </button>
+    {% endif %}
   </div>
   {% if relationship_graph.count %}
   {{ relationship_graph.layouts|json_script:"graph-layouts" }}
@@ -33,6 +40,7 @@
     <details class="graph-download">
       <summary>Download</summary>
       <div>
+        <button type="button" id="graph-print" hidden>Preview print figure</button>
         <button type="button" id="graph-save-svg">{% if relationship_graph.is_collection %}Current graph page{% else %}Complete graph{% endif %} (SVG)</button>
         <button type="button" id="graph-save-png">{% if relationship_graph.is_collection %}Current graph page{% else %}Complete graph{% endif %} (PNG)</button>
         {% if graph_json_url %}<a href="{{ graph_json_url }}">All accessible objects (JSON)</a>{% elif data_object %}<a href="{% url 'json_data_export' data_object.pk %}">Original JSON</a>{% endif %}
@@ -95,7 +103,7 @@
         {% if manual_editor.visible_count %}<span class="graph-legend-manual">Manual</span>{% endif %}
       </span>
       <span class="graph-native-help">Scroll to explore. Select a node for details.</span>
-      <span class="graph-interactive-help" hidden>Drag to pan · Ctrl + scroll to zoom · + / − / 0 with canvas focused</span>
+      <span class="graph-interactive-help" hidden>Drag to pan · Ctrl + scroll to zoom · / to find nodes</span>
     </div>
     </div>
     <aside class="relationship-inspector" aria-labelledby="relationship-info-heading">
@@ -127,6 +135,12 @@
       </div>
       <div id="graph-details" role="tabpanel" aria-labelledby="graph-details-tab">
       <div class="graph-info-heading"><h2 id="relationship-info-heading">Node details</h2><button type="button" id="graph-copy-link" hidden>Copy link</button></div>
+      <div class="graph-matches" id="graph-matches" role="group" aria-label="Node search matches" hidden>
+        <button type="button" id="graph-match-previous" aria-label="Previous matching node" title="Previous matching node">‹</button>
+        <span id="graph-match-count" role="status"></span>
+        <button type="button" id="graph-match-next" aria-label="Next matching node" title="Next matching node">›</button>
+        <button type="button" id="graph-match-clear" aria-label="Clear node search">Clear</button>
+      </div>
       <input id="graph-link-fallback" class="form-control form-control-sm" type="text" readonly aria-label="Link to selected node" hidden>
       {% if not relationship_graph.is_collection %}<button type="button" id="graph-collapse-group" hidden>Collapse group</button>{% endif %}
       <div class="relationship-info" aria-label="Relationship details">

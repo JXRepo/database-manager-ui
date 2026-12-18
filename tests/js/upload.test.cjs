@@ -409,6 +409,16 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     assert.deepEqual(both.names, ['large.json', 'small.json']);
   });
 
+  test('declining a large second drop preserves the first batch and its feedback', async t => {
+    const evaluate = await page(t);
+    const result = await evaluate(`dropFiles(['one.json','two.json']);
+      dropFiles([...Array.from({length: 19}, (_, i) => i + '.json'), 'notes.txt']);
+      ({names:[...document.querySelector('#file-input').files].map(f => f.name),
+        notice:document.querySelector('#file-notice').textContent, alerts: window.alerts})`);
+    assert.deepEqual(result, {names:['one.json', 'two.json'], notice:'',
+      alerts:['You can upload up to 20 JSON files at once.']});
+  });
+
   test('file selection enforces the twenty file default and renders filenames only as text', async t => {
     const evaluate = await page(t);
     const result = await evaluate(`selectFiles(['<img src=x onerror=alert(1)>.json', 'second.json']);
@@ -427,6 +437,45 @@ describe('upload controls in Chromium', {skip: !existsSync(chromiumPath), timeou
     assert.equal(result.count, 0);
     assert.equal(result.disabled, false);
     assert.deepEqual(result.alerts, ['You can upload up to 20 JSON files at once.']);
+  });
+
+  test('batch editing keeps the original file order, rechecks limits and submits only the remaining files', async t => {
+    const evaluate = await page(t, true);
+    const result = await evaluate(`selectFiles(['a.json', 'b.json']); dropFiles(['c.json', 'd.json', 'notes.txt']);
+      (() => {
+        const before = [uploadButton.disabled, document.querySelector('#file-total').textContent,
+          document.querySelector('#file-notice').textContent];
+        const remove = document.querySelectorAll('.file-remove-one')[1];
+        const action = remove.getAttribute('aria-label');
+        remove.click();
+        const after = [uploadButton.disabled, document.querySelector('#file-total').textContent,
+          document.activeElement.getAttribute('aria-label')];
+        submit();
+        document.querySelector('.file-remove-one').click();
+        return {before, action, after, sent:requests[0].options.body.getAll('file').map(file => file.name),
+          remaining:document.querySelectorAll('.selected-file-row').length};
+      })()`);
+    assert.deepEqual(result.before.slice(0, 2), [true, '4 files · 8 bytes']);
+    assert.match(result.before[2], /1 file.*JSON/);
+    assert.equal(result.action, 'Remove b.json');
+    assert.deepEqual(result.after, [false, '3 files · 6 bytes', 'Remove c.json']);
+    assert.deepEqual(result.sent, ['a.json', 'c.json', 'd.json']);
+    assert.equal(result.remaining, 3);
+  });
+
+  test('a rejected drop preserves the batch and a page drop never navigates away', async t => {
+    const evaluate = await page(t);
+    const result = await evaluate(`selectFiles(['keep.json']);
+      dropFiles(['notes.txt']); dropFiles(Array.from({length: 20}, (_, i) => i + '.json'));
+      (() => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(['{}'], 'extra.JSON'));
+        const allowed = document.body.dispatchEvent(new DragEvent('drop', {
+          bubbles:true, cancelable:true, dataTransfer:transfer
+        }));
+        return {allowed, names:[...document.getElementById('file-input').files].map(file => file.name)};
+      })()`);
+    assert.deepEqual(result, {allowed:false, names:['keep.json','extra.JSON']});
   });
 
   test('drag and drop keeps JSON filtering, multi selection and clear behavior', async t => {

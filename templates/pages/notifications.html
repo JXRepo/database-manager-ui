@@ -18,7 +18,11 @@
     gap: 14px;
     padding: 16px 0;
     border-bottom: 1px solid #eef2f7;
+    overflow-wrap: anywhere;
   }
+
+  .notification-item .flex-grow-1 { min-width: 0; }
+  .notification-item .avtar { flex-shrink: 0; }
 
   .notification-item:last-child {
     border-bottom: 0;
@@ -34,12 +38,12 @@
   }
 
   .notification-message {
-    color: #6b7280;
+    color: #475e72;
     margin-bottom: 6px;
   }
 
   .notification-meta {
-    color: #9ca3af;
+    color: #526a81;
     font-size: 0.84rem;
   }
 
@@ -95,7 +99,12 @@
       <div class="card-header notification-toolbar">
         <div>
           <h5 class="mb-1">Notifications</h5>
-          <span class="text-muted">{{ unread_count }} unread</span>
+          <nav class="d-flex align-items-center gap-2 mt-2" aria-label="Notification filter">
+            <a class="btn btn-sm {% if only_unread %}btn-outline-secondary{% else %}btn-primary{% endif %}"
+               href="{% url 'notification_list' %}"{% if not only_unread %} aria-current="page"{% endif %}>All</a>
+            <a class="btn btn-sm {% if only_unread %}btn-primary{% else %}btn-outline-secondary{% endif %}"
+               href="?unread=1"{% if only_unread %} aria-current="page"{% endif %}>{{ unread_count }} unread</a>
+          </nav>
         </div>
 
         {% if unread_count %}
@@ -118,12 +127,15 @@
               </div>
 
               <div class="flex-grow-1">
-                <a href="{% url 'notification_open' notification.id %}" class="notification-title d-block">
-                  {{ notification.display_title }}
+                <a href="{% url 'notification_open' notification.id %}" class="notification-title" title="{{ notification.display_name }}">
+                  {{ notification.display_name }}
                 </a>
-                <p class="notification-message">{{ notification.message }}</p>
+                {% if notification.display_identifier and notification.display_identifier != notification.display_name %}
+                  <div class="notification-meta mb-1">{% include "includes/activity_text.html" with value=notification.display_identifier limit=76 only %}</div>
+                {% endif %}
+                <div class="notification-message">{% include "includes/activity_text.html" with value=notification.message limit=85 only %}</div>
                 <div class="notification-meta">
-                  {{ notification.created_at|date:"Y-m-d H:i" }}
+                  {{ notification.created_at|date:"Y-m-d H:i T" }}
                 </div>
               </div>
 
@@ -137,8 +149,9 @@
             </div>
           {% endfor %}
         {% else %}
-          <p class="mb-0 text-muted">No notifications yet.</p>
+          <p class="mb-0 text-muted">{% if only_unread %}No unread notifications.{% else %}No notifications yet.{% endif %}</p>
         {% endif %}
+        {% include "includes/activity_pages.html" with page=activity_page label="Notification" %}
       </div>
     </div>
   </div>

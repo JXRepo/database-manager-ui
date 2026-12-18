@@ -167,7 +167,7 @@
 
             <div class="orcid-connect-panel mt-2">
               <div class="orcid-connect-copy">
-                <strong><span class="orcid-id-mark">iD</span>{% if profile.authenticated_orcid %}ORCID{% else %}Connect ORCID{% endif %}</strong>
+                <strong><span class="orcid-id-mark" aria-hidden="true">iD</span>{% if profile.authenticated_orcid %}ORCID{% else %}Connect ORCID{% endif %}</strong>
                 {% if profile.authenticated_orcid %}
                   {{ profile.authenticated_orcid }}
                 {% else %}

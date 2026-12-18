@@ -1,9 +1,9 @@
 .study-page {
   --study-ink: #25354b;
-  --study-muted: #63738a;
+  --study-muted: #526880;
   --study-line: #dbe4ed;
   --study-paper: #fff;
-  --study-teal: #087f8c;
+  --study-teal: #086c78;
   --study-amber: #9c6518;
 }
 .study-page .page-header { margin-bottom: 12px; }

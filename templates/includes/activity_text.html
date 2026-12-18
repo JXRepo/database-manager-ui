@@ -1,0 +1,6 @@
+{% if value|length > limit %}
+  <details class="activity-text">
+    <summary title="{{ value }}">{{ value|truncatechars:limit }}</summary>
+    <div>{{ value }}</div>
+  </details>
+{% else %}{{ value }}{% endif %}

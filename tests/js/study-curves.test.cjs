@@ -61,3 +61,31 @@ test('axis labels use half-up rounding and never turn tiny nonzero values into z
   assert.equal(curves.tickText(Number.MIN_VALUE), '5.00e−324');
   assert.equal(curves.tickText(-9.999e100), '−1.00e+101');
 });
+
+test('Study ticks share an exponent and put true zero at its recorded position', () => {
+  for (const range of [[-1e308, 1e308], [-5e-324, 0], [0, 0.002], [-15, 30], [-.3, .7], [-.01, 1e6]]) {
+    const axis = curves.scale(range);
+    assert.ok(axis.ticks.length >= 3 && axis.ticks.length <= 8);
+    assert.equal(new Set(axis.ticks.map(t => t.label)).size, axis.ticks.length);
+    assert.equal(axis.ticks.filter(t => t.label === '0').length, 1);
+    assert.equal(axis.ticks.find(t => t.label === '0').position, curves.position(0, range, 0, 1));
+    for (const tick of axis.ticks) assert.ok(tick.position >= 0 && tick.position <= 1);
+  }
+  const axis = curves.scale([0, .002]);
+  assert.equal(axis.factor, '×10⁻³');
+  assert.deepEqual(axis.ticks.map(t => t.label), ['0', '0.5', '1', '1.5', '2']);
+  assert.deepEqual(curves.scale([-15, 30]).ticks.map(t => t.label), ['−10', '0', '10', '20', '30']);
+});
+
+test('A repeated position still draws one point and does not invent a segment', () => {
+  const repeated = [{x: 0, y: 1}, {x: 0, y: 1}];
+  assert.equal(curves.singlePosition(repeated), true);
+  assert.equal(curves.singlePosition([...repeated, {x: .005, y: 1}]), false);
+});
+
+test('Overlap notes require the same paired coordinates in the same order', () => {
+  const first = record([0, .1, 0], [1, 10, 4]);
+  const differentOrder = record([0, .1, 0], [4, 10, 1]);
+  assert.deepEqual(curves.overlaps([first, differentOrder, first, first]), [[0, 2, 3]]);
+  assert.deepEqual(curves.overlaps([first, record([0], [1]), differentOrder]), []);
+});

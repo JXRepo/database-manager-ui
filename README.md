@@ -1,6 +1,6 @@
 # FAIR Materials Data Platform
 
-**[MiMeDat on GitHub](https://github.com/Ronakshoghi/MiMeDat)** · [Required JSON fields](#required-json-fields)
+**[MiMeDat on GitHub](https://github.com/Ronakshoghi/MiMeDat)** · [Required JSON fields](#required-json-fields) · [Example structure](static/assets/examples/private-example.json) · [Preparing figures](#preparing-figures)
 
 This platform builds on the
 [DatabaseManager](https://github.com/Ronakshoghi/DatabaseManager) web application
@@ -20,12 +20,23 @@ integration, and production AI features remain future enhancements.
 
 [Open the pilot website](https://fair-materials-data-hub.onrender.com/).
 
+Choose **Preview example figure** to try the print controls without an account.
+The browser loads only the two invented curves in the downloadable example.
+The figure retains its synthetic label even if you hide the title and note.
+
 1. Sign in with an existing account or connected ORCID iD. New accounts
    require a verification code sent to your email. Registration pauses if
    the operator has not configured email delivery.
-2. Upload a small JSON file that follows the metadata requirements below.
-3. Search accessible records, manage your uploads in My Data, and try sharing
-   and JSON export.
+2. On Upload Data, choose **Download example JSON**. Each download adds fresh
+   practice identifiers to the [example structure](static/assets/examples/private-example.json).
+   Check the two private `shared_with` entries. Submit the file once and check
+   that it says Uploaded. Replace or remove both identifiers if you adapt the
+   file for your own research. Uploading the same file twice still triggers
+   the ordinary duplicate check.
+3. In **My Data**, select the two example rows and choose **Compare 2 to 4**.
+   The first selected row in display order is the reference. Open **Result
+   curves** in Study. Compare the units, try **Overlay**, then **Export**.
+   Delete the test objects in My Data when you finish.
 
 The first time you enter the platform, a welcome dialog starts a short tour.
 Next introduces Search, Upload Data, My Data, and Share in that order, with an
@@ -223,6 +234,8 @@ already signed out. A protected POST is still required to end the session.
 Footer account access sits between the platform introduction and section links. Get started
 opens registration for visitors and the workspace for signed in users. Upload,
 search, and data management controls remain inside the workspace.
+Use **Assistant** in the top bar for local help. The magnifying glass opens
+a keyword search across accessible records.
 
 - Upload one or more JSON files.
 - Unwrap individual objects, lists, dictionaries keyed by identifier, and nested collections.
@@ -238,6 +251,11 @@ Each data object becomes a separate `JSONData` record. The service stores one
 compressed HDF5 image per object and discards the original upload after processing.
 The objects in a file and their sharing notifications commit together. An error
 in any object rejects the whole file, including its other valid objects.
+
+Review the file list and the total size before submitting. **Add files** and
+dropping additional files extend the list. **Replace files** starts a new list.
+Remove individual files to correct a selection. The expandable field guide
+lists the 24 required fields. Review access separately for every object.
 
 Every file is checked in the selected order, including files after a failure.
 Within each readable file, validation examines every data object and collects
@@ -315,7 +333,10 @@ Search and My Data show 100 objects per page. **Show up to 1000 per page**
 allows a larger selection. Filters and repeated conditions stay in the page
 links. Totals include all matches. Select, export or delete only the rows on
 the displayed page. Search places public results first, newest within each
-group. Changing pages starts a new selection.
+group. Changing pages starts a new selection. The selection bar shows the count
+and lets you clear all checks. Use **Details** to go straight to a record.
+**Compare 2 to 4** opens Study. **Open in Graph** supports up to 500 objects.
+While adding members to an existing selection, use **Add selected objects**.
 
 The main search box and common Advanced Search fields require every whole word
 you enter to appear in the matching record or selected field. Word order and
@@ -436,6 +457,34 @@ conditions and missing summaries can still require reading each accessible
 object. See the [current measurements](docs/qa/2026-12-17-release-readiness.md#measurements)
 and the [earlier search measurements](docs/qa/2026-11-01-search-performance.md)
 from before HDF5 storage.
+
+## Preparing figures
+
+The browser prepares print figures locally with JavaScript. Check the data
+scope, units, labels and any private names or values before sharing a file.
+
+| Where | Control | Contents |
+| --- | --- | --- |
+| Charts | **Export** on a populated card or additional category page | Plotted counts, distributions or coverage in the current scope. Figure CSV keeps the numeric summary and the mapping for abbreviated labels |
+| Study | **Export** in Result curves | Ordered pairs in separate panels or on compatible shared axes. The figure distinguishes supplied and calculated series, reports unmatched tails and identifies coincident traces |
+| Study | **Export** by the parameter map | Current axis pages, including empty cells. CSV preserves exact coordinates and counts |
+| Graph | **Download**, then **Preview print figure** | All branches for an object, or the displayed page for a collection or selection. Review short labels and remaining metadata |
+| Object details | **Export matrix** or **Export XYZ** | One applied tensor record or up to six scalar conditions in supplied order. The diagrams show recorded values, independently of any animation |
+| Object details | **Download PNG** beside a curve | Complete selected curve with equal margins, sized for 85 mm. Use the separate curve CSV for full precision |
+
+In the print preview, try **85 mm** or **180 mm** at the journal's final size.
+Large graphs offer wider sheets to keep their labels readable. Check the
+displayed dimensions before placing a figure. Add an optional panel letter,
+edit short labels, hide the title or note, and check **Grayscale**. Any short
+codes need a clear definition in the caption. **Suggested caption** describes
+the plotted data. Review it against the source before using it.
+
+**Download SVG** keeps text editable. **Download PNG** normally renders at
+600 dpi and records the intended size in the file. Large graphs may offer
+450 or 300 dpi. If the image exceeds the pixel budget, use SVG. **Save again**
+reuses the last file while the preview is unchanged. Figure CSV contains only
+the plotted summary. For complete objects and arrays use the original JSON
+or the curve exports.
 
 ## Charts
 
@@ -669,7 +718,7 @@ you opened the page. They do not change sharing settings or become part of
 the original data or the object graph JSON-LD.
 
 In Search or My Data, select objects on the displayed page and choose
-**Open selection in Graph**. Explore
+**Open in Graph**. Explore
 the selection immediately, save it with a name and optional description, or add
 it to an existing collection. One object can belong to several collections.
 Collections are private to their owner; their membership never grants access to
@@ -1047,10 +1096,20 @@ the selected node's immediate neighbors. With the canvas focused, + / − zoom,
 0 fits and / opens node search. **Download** saves the complete single-object graph as SVG or
 PNG, including nodes outside the current viewport or focus. Exported images use
 the chosen Compact or Detailed layout and include its visible relationship
-names and field previews; filenames identify the layout. SVG contains complete
-names and preview values in titles; PNG is bounded to 8,192 pixels per side and
+names and field previews. Filenames identify the layout. The direct SVG download keeps
+complete names and preview values in titles. PNG is bounded to 8,192 pixels per side and
 16 million pixels total. Original JSON uses the existing permission checked export.
 
+**Preview print figure** starts with editable short labels for records, collections,
+creators, jobs, references and geometry origins. It removes their detail fields,
+the access badges and all node and connection tooltips from the print file.
+Other values such as model and phase names are still visible. Check these before
+sharing. **Include names and SVG tooltips** restores source labels and can reveal
+identifiers, full field values and manual link text. This choice resets on close.
+
+Use **Full view** to expand the graph and its inspector together. The arrow
+buttons by the node query move between matches. Esc returns from the
+foremost dialog while keeping the selection and draft edits.
 Large graphs scroll inside the canvas and long names wrap in the inspector.
 Empty selectors and records without related metadata have explicit empty states.
 Without JavaScript, GET search, record links and the two view links remain
@@ -1311,11 +1370,11 @@ Subscripts, descriptions, and units stay upright, including in downloaded PNGs.
 Axis labels and units use 21px text with 16px subscripts and scientific exponents.
 At an exported image width of 85 mm, the smallest nominal font is just over
 5 pt; placement at a smaller width reduces it further. Sigma and epsilon use
-the same italic serif font, with their visible glyph heights matched. PNG
-downloads remain the only image export format, use the same measured layout,
-and redraw the plot at three pixels per CSS pixel, with equal white margins
-and no active hover marker or tooltip;
-the interactive chart keeps its displayed dimensions. Stress units come from
+the same italic serif font, with their visible glyph heights matched. The
+detail curve offers PNG as its only image format. It redraws the plot at
+three pixels per CSS pixel with the same measured layout, equal white margins
+and no hover marker or tooltip. The PNG records its 85 mm print width.
+The interactive chart keeps its displayed dimensions. Stress units come from
 the uploaded `units.Stress` value. For total and plastic strain, an explicit
 `units.Strain` value of `1` is displayed as `(-)` on the axes. Missing units stay
 unspecified; stored JSON and CSV exports retain their existing values and format.
@@ -1502,7 +1561,8 @@ project interpreter; Chromium and Node with global WebSocket are required.
 
 ## My Data
 
-My Data lists only your own uploads, with the newest first. Use the **Access**,
+My Data lists only your uploads, newest first. Use **Title or identifier**
+to find all entered whole words across those two fields. Use the **Access**,
 **Software**, **Phase**, and **Creator** dropdowns to narrow the list before
 opening an object. Creator refers to the creator recorded in the JSON metadata,
 not the platform uploader. Private includes your private objects shared with
@@ -1517,9 +1577,15 @@ the same object.
 Each option shows how many objects match it together with the other selected
 filters. The result count shows matching objects out of all your uploads.
 Changing a dropdown updates the list; **Clear** restores all uploads. Filters
-remain in the URL for refresh and bookmarks. Without JavaScript, use **Filter**
-to apply the selections. Bulk selection applies to the objects in the current
-list, and existing download and delete actions remain available.
+remain in the URL for refresh and bookmarks. Without JavaScript, use **Find**
+to apply the selections. A private upload with recipients also shows **Shared**.
+
+**Share** lists incoming objects and outgoing **Sharing History** in pages of
+50. History can include a past grant. The status beside each recipient shows
+the current situation. Use **Manage** to open the object's sharing controls.
+The notification bell shows five recent entries with unread items first.
+In **Notifications**, select the unread count to see only unread items.
+**Mark all read** applies to all currently visible grants across pages.
 
 ## Access Rules
 
@@ -1917,7 +1983,13 @@ Run the test suite against Django's separate test database:
 Browser tests require Chromium and Node with global `WebSocket`. Set
 `CHROMIUM_BIN` to the browser executable if needed. Chart.js, Three.js and
 Open Sans are served locally. Optional `PLOT_SCREENSHOT_DIR` saves desktop
-screenshots and a downloaded PNG. Run the JavaScript suite as well.
+screenshots and downloaded curve PNGs. Set `PUBLICATION_ARTIFACT_DIR` to an
+absolute local directory to keep the figure previews and actual downloaded
+SVG, PNG and CSV files for both column widths. `RELATIONSHIP_ARTIFACT_DIR`
+retains Graph downloads. Use an ignored path under `local-research/`.
+See the [figure and workflow checks](docs/qa/2026-12-18-figures.md) for
+the browser cases, sample values and local request timings.
+Run the JavaScript suite as well.
 
 ```bash
 node --test tests/js/*.test.cjs

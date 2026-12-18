@@ -2,6 +2,7 @@
 Open one accessible data object in the Graph workspace
 """
 
+from itertools import batched
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
@@ -15,7 +16,7 @@ from django.views.decorators.http import require_GET
 
 from apps.dyn_api.metadata_compat import field_value, metadata_view
 
-from .advanced_search import matches_whole_words
+from .advanced_search import whole_word_matcher
 from .collection_navigation import navigation_context, object_graph_links, with_graph_context
 from .detail_relationships import build_relationship_graph
 from .collection_predicates import COLLECTION_PREDICATES
@@ -23,7 +24,7 @@ from .graph_access import includes_record, read_scope, record_access, scoped_obj
 from .graph_vocabulary import ATTRIBUTES, DCMI, NODE_TYPES, RELATIONS
 from .graph_related import add_discovery_links
 from .research_collections import accessible_objects
-from .views import _assistant_text, _build_mechanical_bc_items, _graph_plot_variables, _split_keyword_terms
+from .views import _assistant_text, _build_mechanical_bc_items, _graph_plot_variables
 
 
 def _object_option(obj, viewer):
@@ -86,15 +87,25 @@ def _object_choices(objects, query, page_number, viewer):
                 if legacy is not None:
                     yield _object_option(legacy, viewer)
 
+    page_size = 25
     if query:
-        matches = []
-        terms = _split_keyword_terms(query)
-        for option in options(labels):
-            if matches_whole_words((option["title"], option["identifier"]), terms):
-                matches.append(option)
-        page = Paginator(matches, 25).get_page(page_number)
-        return page, list(page.object_list)
-    page = Paginator(labels, 25).get_page(page_number)
+        matches = whole_word_matcher(query.split())
+        filtered = (item for item in options(labels) if matches((item["title"], item["identifier"])))
+        # Match Paginator's fallback to the first or last page without keeping every label.
+        try:
+            requested = int(page_number)
+        except (TypeError, ValueError):
+            requested = 1
+        count = 0
+        selected = last = ()
+        for number, last in enumerate(batched(filtered, page_size), 1):
+            count += len(last)
+            if number == requested:
+                selected = last
+        page = Paginator(range(count), page_size).get_page(page_number)
+        page.object_list = list(selected or last)
+        return page, page.object_list
+    page = Paginator(labels, page_size).get_page(page_number)
     return page, list(options(page.object_list))
 
 

@@ -1,0 +1,33 @@
+<div class="object-actions {% if show_bulk_export %}data-list-selection-toolbar{% else %}result-selection-toolbar{% endif %}"
+     role="group" aria-label="Actions for selected objects">
+  <div class="selection-left">
+    <label>
+      <input type="checkbox" class="form-check-input" id="{% if show_bulk_export %}selectAllMyData{% else %}selectAllResults{% endif %}">
+      {% if result_page.has_other_pages %}Select this page{% else %}Select all{% endif %}
+    </label>
+    <span class="selection-count" id="{% if show_bulk_export %}selectedMyDataCount{% else %}selectedResultCount{% endif %}" role="status">0 selected</span>
+    <button type="button" class="btn btn-link btn-sm selection-clear" hidden>Clear</button>
+  </div>
+  <div class="selection-actions">
+    {% if not graph_context and not graph_navigation_error %}
+      <button type="submit" form="{{ form_id }}" formaction="{% url 'graph_selection_create' %}"
+        class="btn btn-outline-primary btn-sm selection-compare" name="start" value="compare"
+        title="Compare two to four objects in Study. The first selected row is the reference.">Compare 2 to 4</button>
+    {% endif %}
+    <button type="submit" form="{{ form_id }}" formaction="{% url 'graph_selection_create' %}"
+      data-graph-limit="{{ graph_selection_limit }}"
+      class="btn btn-outline-primary btn-sm" id="{% if show_bulk_export %}graphMyDataButton{% else %}graphSelectedButton{% endif %}"{% if graph_navigation_error %} disabled data-context-invalid="true"{% endif %}>
+      {% if graph_context %}Add selected objects{% else %}Open in Graph{% endif %}
+    </button>
+    <button type="submit" form="{{ form_id }}" class="btn btn-primary btn-sm"
+      id="{% if show_bulk_export %}bulkExportMyDataButton{% else %}exportSelectedButton{% endif %}">Download JSON</button>
+    <button type="submit" form="{{ form_id }}"
+      formaction="{% if show_bulk_export %}{% url 'export_selected_my_data_csv' %}{% else %}{% url 'export_selected_search_csv' %}{% endif %}"
+      class="btn btn-outline-primary btn-sm" id="{% if show_bulk_export %}bulkExportMyDataCSVButton{% else %}exportSelectedCSVButton{% endif %}">Curves CSV</button>
+    {% if show_delete %}
+      <button type="submit" form="{{ form_id }}" formaction="{% url 'delete_selected_my_data_objects' %}"
+        class="btn btn-outline-danger btn-sm" id="bulkDeleteMyDataButton" disabled
+        data-confirm-delete="Delete selected data objects? This cannot be undone.">Delete</button>
+    {% endif %}
+  </div>
+</div>

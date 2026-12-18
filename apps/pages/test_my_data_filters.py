@@ -95,6 +95,29 @@ class MyDataFilterTests(TestCase):
         self.assertEqual(response.context["result_count"], 1)
         self.assertEqual(response.context["total_count"], 3)
 
+    def test_find_matches_complete_words_in_title_and_identifier_of_one_owned_object(self):
+        obj = JSONData.objects.create(owner=self.owner, data={
+            "Title": "Copper compression", "Identifier": "run-71", "Software": "DAMASK", "Creator": "Li",
+        })
+        for value, expected in (
+            ("  RUN-71  copper  ", [obj.pk]), ("compression", [obj.pk]),
+            ("copp", []), ("compression private", []), ("DAMASK", []), ("foreign", []),
+            ("private-copper", [self.private.pk]),
+        ):
+            with self.subTest(value=value):
+                response = self.client.get(reverse("json_data_list"), {"find": value})
+                self.assertEqual([o.pk for o in response.context["data_objects"]], expected)
+                self.assertEqual(response.context["total_count"], 4)
+                self.assertContains(response, 'id="my-data-find"')
+                self.assertContains(response, f'value="{value.strip()}"')
+        response = self.client.get(reverse("json_data_list"), {"find": "copper", "software": "DAMASK"})
+        self.assertEqual(response.context["result_count"], 2)
+        filters = {field["name"]: field for field in response.context["my_data_filters"]}
+        self.assertEqual(filters["software"]["total"], 3)
+        self.assertEqual(filters["access"]["total"], 2)
+        self.assertEqual({item["value"]: item["count"] for item in filters["creator"]["options"]},
+                         {"alice": 1, "bob": 1, "li": 1, "carol": 0})
+
     def test_phase_name_takes_precedence_over_a_phase_identifier(self):
         """
         Offer the material name when a phase also has a local identifier

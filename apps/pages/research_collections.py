@@ -298,6 +298,7 @@ def _workspace_response(request, *, collection=None, token="", form=None, error=
         "collection_form": form if form is not None else CollectionForm(initial=initial),
         "available_collections": ResearchCollection.objects.filter(owner=request.user).only("pk", "title").order_by("title", "pk"),
         "workspace_title": title, "workspace_url": url, "export_url": export_url,
+        "workspace_section": "Collections" if collection else "Graph",
         "selection_error": error, "action_error": error,
     }
     try:
@@ -319,6 +320,8 @@ def _workspace_response(request, *, collection=None, token="", form=None, error=
                 objects, context, params, base_url=url, collection=collection, selection_token=token,
                 preparation_budget=summary_budget,
             ))
+            if context["study_workspace"]["panel"] in {"map", "compare"}:
+                context["workspace_section"] = "Study"
             if context["study_workspace"]["error"] and status < 400:
                 status = 400
             if context["study_candidates"]["error"] and status < 400:

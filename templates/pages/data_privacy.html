@@ -1,5 +1,4 @@
 {% extends "layouts/base-auth.html" %}
-{% load static %}
 {% block title %}Data and privacy{% endblock title %}
 {% block loader %}{% endblock loader %}
 
@@ -7,9 +6,9 @@
 <main class="container py-4">
   <div class="row justify-content-center">
     <article class="col-lg-9 col-xl-8">
-      <a href="{% url 'index' %}" class="d-inline-flex align-items-center gap-2 text-dark mb-3">
-        <img src="{% static 'assets/images/logo-icon.svg' %}" width="32" height="32" alt="">
-        <strong>Materials Simulation Data Platform</strong>
+      <a href="{% url 'index' %}" class="account-brand d-inline-flex mb-3">
+        <span class="platform-mark" aria-hidden="true"></span>
+        <span>Materials Simulation Data Platform</span>
       </a>
       <div class="card">
         <div class="card-body p-4">
@@ -30,6 +29,9 @@
             Owners can choose Make private under Sharing to end public access and remove previous recipients.
             Removing a recipient stops future access through that share. It cannot recall downloaded
             copies. Check the original sharing metadata again before uploading an exported file.</p>
+          <p>The print preview builds figures in your browser. Check the figure, its caption and any
+            downloaded table for confidential names or values before sharing them. Charts can include
+            your own private objects when you select that option.</p>
 
           <h2 class="h5 mt-4">What stays on the server?</h2>
           <p>The platform stores each accepted object separately with its owner, access settings

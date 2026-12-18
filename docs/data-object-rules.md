@@ -55,6 +55,8 @@
 - Reject repeated JSON keys, invalid text, conflicting public and private sharing and invalid recipient names. Check named recipients again by account ID, current username and active state while saving. A renamed or deactivated account requires a fresh upload
 - Allow an additional 1 MiB for multipart overhead when checking the declared request length before Django parses uploads. Apply file and aggregate byte limits to the actual files as well
 - Release parsed JSON after each file's batch precheck and process one file at a time; application allowances do not guarantee the current hosting plan's capacity
+- Before submission, show each file, total bytes and per object visibility guidance. Adding and dropping extend the selection, replacing starts a new selection, and removing one entry preserves the others. Never silently retry a submission
+- Keep the required field guide aligned with the validator. The static example has two synthetic private objects with no recipients or identifiers. Give each download fresh practice identifiers and disable caching. Reusing the same downloaded file must trigger the usual duplicate check. The public figure preview loads only the static example on demand and keeps the synthetic label on the figure
 
 ## Access and exports
 
@@ -63,6 +65,7 @@
 - Shared data can be viewed only by explicitly shared users
 - Only the owner can delete a data object or make a public object private. Require explicit confirmation for the latter and clear outstanding grants
 - Use the live permissions for notifications, searches, detail pages and exports. Removing access hides prior sharing notifications from recipients. A collection, notification or old link cannot restore access
+- Page incoming shares, outgoing events and notifications in groups of 50. Show current grant status separately from historical events. Limit the header to five entries plus the full unread count. Use label projections and omit account passwords and email addresses
 - Preserve the original `shared_with` metadata in JSON exports even if permissions have changed. Remind the owner to review it before distributing or uploading a copy. Do not expose recipient account email addresses in sharing controls
 - Search results and detail-page access rules must stay consistent
 - Never rely only on template-level hiding for security
@@ -78,6 +81,7 @@
 - Search pages are for searching and browsing
 - My Data pages are for managing the user's own uploaded data
 - My Data uses Access, Software, Phase, and Creator dropdowns sourced only from the current user's uploads; Creator refers to JSON metadata, not the uploader
+- My Data also uses the shared whole word matcher across title and identifier. The text restriction applies to all dropdown counts. Keep both names visible when they differ and retain a direct Details link
 - My Data combines selected filters on the same object, matches complete names ignoring case and surrounding whitespace, and counts each object once per option under the other selected filters
 - Keep My Data filters and Clear available for empty results, preserve selected values in GET URLs, and limit bulk selection to the displayed records
 - Detail pages may include management actions for the owner
@@ -128,11 +132,14 @@
 - Detail curve canvases are centered at 720 × 480 CSS pixels on desktop; cap their width at the available panel space, keep status text outside the canvas parent, and let Chart.js resize to the displayed dimensions
 - Detail plots show the complete paired curve only, without initial sample count or local zoom controls; retain original values and zero-based indices, include the true origin without inventing a point, and render curve updates without animation
 - PNG exports the complete plot; CSV retains complete selected series, including longer column tails, and raw panels keep their existing behavior
+- Encode equal X and Y pixel densities in the detail PNG for an 85 mm print width. Changing print metadata must not change source arrays or the rendered shape
 - Do not automatically identify an elastic region, fit or display Young's modulus, infer a yield point, or construct elastic strain by subtracting total and plastic arrays without a separately justified request
 
 ## Boundary loads and tensor visualization
 
 - Display whole cube stress or strain tensor loads with all their steps and components; never interpret a tensor as an X, Y, or Z scalar load or guess a directional arrow
+- Print all nine positions of a chosen tensor record with explicit unit and step when supplied. Separate missing, invalid, zero and small signed values. Matrix exports are independent of playback and highlighted components
+- Keep the XYZ export in supplied condition order, showing up to six rows per page. Draw only actual cube targets. Unsupported vertex sets retain their text and values without a guessed location in print or in the viewer
 - Whole RVE tensor schematics retain direction/face-normal semantics, highlighted opposing faces and linked numeric matrices; preserve distinct xy/yx values and never infer missing components
 - Use traditional lowercase mathematical tensor subscripts with sigma for stress and epsilon for strain; the first subscript is direction and the second is face normal; apply the notation to matrix cells, tooltips and native fallback, retain lowercase x/y/z directions and signed face labels such as +X/-X in explanations, and preserve original JSON keys and internal component names
 - Replace tensor arrows with one highlighted surface per affected opposite face, grouping all supplied nonzero components on that face; use neutral purple for mixed actions and show every associated component, unit and signed direction on face hover

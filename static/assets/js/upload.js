@@ -5,7 +5,10 @@ document.addEventListener('DOMContentLoaded', function() {
   const fileInfo = document.getElementById('file-info');
   const fileText = document.getElementById('file-text');
   const removeBtn = document.getElementById('remove-file');
-  const placeholder = document.getElementById('placeholder-text');
+  const addBtn = document.getElementById('add-files');
+  const totalLabel = document.getElementById('file-total');
+  const notice = document.getElementById('file-notice');
+  const canEditFiles = typeof DataTransfer === 'function';
   const submitButton = document.getElementById('uploadButton');
   const submitLabel = document.getElementById('uploadButtonLabel');
   const status = document.getElementById('uploadStatus');
@@ -32,7 +35,63 @@ document.addEventListener('DOMContentLoaded', function() {
   let transferProgress = null;
   let ignoreJobUpdates = false;
 
-  removeBtn.textContent = 'x';
+  function sizeLabel(bytes) {
+    if (bytes < 1024) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+    const power = bytes >= 1024 ** 2 ? 2 : 1;
+    return `${Number((bytes / 1024 ** power).toFixed(2))} ${power === 2 ? 'MiB' : 'KiB'}`;
+  }
+
+  function editFiles(files) {
+    if (paused || uploading || !canEditFiles) return false;
+    if (files.length > maxFiles) {
+      alert(`You can upload up to ${maxFiles} JSON files at once.`);
+      return false;
+    }
+    const transfer = new DataTransfer();
+    files.forEach(file => transfer.items.add(file));
+    input.files = transfer.files;
+    ignoreJobUpdates = true;
+    updateSelectedFiles(Array.from(input.files));
+    return true;
+  }
+
+  function appendFiles(list) {
+    if (paused || uploading) return;
+    const files = Array.from(list).filter(file => file.name.toLowerCase().endsWith('.json'));
+    if (!files.length) {
+      alert('Please drop JSON files only.');
+      return;
+    }
+    if (!canEditFiles) {
+      showStatus('Choose files with the file picker in this browser.');
+      return;
+    }
+    const existing = selectionSubmitted ? [] : Array.from(input.files);
+    if (!editFiles(existing.concat(files))) return;
+    const excluded = list.length - files.length;
+    if (excluded) notice.textContent = `Skipped ${excluded} ${excluded === 1 ? 'file' : 'files'}. Only JSON files are accepted.`;
+  }
+
+  addBtn.addEventListener('click', function() {
+    if (paused || uploading || selectionSubmitted) return;
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    picker.accept = input.accept;
+    picker.multiple = true;
+    picker.addEventListener('change', () => {
+      if (!selectionSubmitted && picker.files.length) appendFiles(picker.files);
+    });
+    picker.click();
+  });
+
+  function removeFile(index) {
+    if (paused || uploading || selectionSubmitted) return;
+    const files = Array.from(input.files);
+    files.splice(index, 1);
+    editFiles(files);
+    const buttons = fileText.querySelectorAll('.file-remove-one');
+    (buttons[Math.min(index, buttons.length - 1)] || input).focus();
+  }
 
   function showDragHighlight() {
     if (paused || uploading) return;
@@ -57,7 +116,9 @@ document.addEventListener('DOMContentLoaded', function() {
     input.value = '';
     fileText.innerHTML = '';
     fileInfo.style.display = 'none';
-    placeholder.style.display = 'block';
+    notice.textContent = '';
+    totalLabel.textContent = '';
+    addBtn.hidden = true;
     removeBtn.style.display = 'none';
     box.classList.remove('active');
     fileRows = [];
@@ -102,9 +163,14 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (files.length > 0) {
-      fileText.innerHTML = '';
+      const local = files[0] instanceof File;
+      const total = local ? sizeLabel(files.reduce((sum, file) => sum + file.size, 0)) : '';
+      notice.textContent = '';
+      totalLabel.textContent = `${files.length} ${files.length === 1 ? 'file' : 'files'}` + (local ? ` · ${total}` : '');
+      addBtn.hidden = !canEditFiles || !local || files.length >= maxFiles;
+      fileText.replaceChildren();
       fileRows = [];
-      files.forEach(function(file) {
+      files.forEach(function(file, index) {
         const row = document.createElement('span');
         row.className = 'selected-file-row';
         const fileName = document.createElement('span');
@@ -121,15 +187,30 @@ document.addEventListener('DOMContentLoaded', function() {
         label.className = 'selected-file-status';
         label.textContent = usesJobs ? 'Ready' : 'Waiting';
         progress.append(spinner, label);
-        row.append(fileName, progress);
+        row.appendChild(fileName);
+        if (local) {
+          const size = document.createElement('span');
+          size.className = 'file-size';
+          size.textContent = sizeLabel(file.size);
+          row.appendChild(size);
+        }
+        row.appendChild(progress);
+        if (canEditFiles && local) {
+          const remove = document.createElement('button');
+          remove.type = 'button';
+          remove.textContent = '×';
+          remove.className = 'file-remove-one';
+          remove.setAttribute('aria-label', `Remove ${file.name}`);
+          remove.addEventListener('click', () => removeFile(index));
+          row.appendChild(remove);
+        }
         fileText.appendChild(row);
         fileRows.push({row, spinner, label, state: 'waiting'});
       });
       fileInfo.style.display = 'flex';
-      placeholder.style.display = 'none';
       removeBtn.style.display = 'inline-flex';
       box.classList.add('active');
-      if (files[0] instanceof File) submitButton.disabled = !checkSelectionSize(files);
+      if (local) submitButton.disabled = !checkSelectionSize(files);
     } else {
       resetFileSelection();
     }
@@ -148,6 +229,10 @@ document.addEventListener('DOMContentLoaded', function() {
     form.setAttribute('aria-busy', String(active));
     box.setAttribute('aria-disabled', String(paused || active));
     removeBtn.style.display = active || !input.files.length ? 'none' : 'inline-flex';
+    if (active || selectionSubmitted) {
+      addBtn.hidden = true;
+      fileText.querySelectorAll('.file-remove-one').forEach(button => { button.hidden = true; });
+    }
     box.classList.remove('drag-active');
   }
 
@@ -191,6 +276,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const summary = document.createElement('p');
     summary.className = 'mb-0';
     summary.textContent = event.summary;
+    if (results.dataset.myDataUrl && fileRows.some(file => file.state === 'uploaded')) {
+      const link = document.createElement('a');
+      link.href = results.dataset.myDataUrl;
+      link.className = 'alert-link ms-2';
+      link.textContent = 'View My Data';
+      summary.appendChild(link);
+    }
     alert.appendChild(summary);
     if (event.report_html) {
       const report = document.createElement('div');
@@ -559,6 +651,7 @@ document.addEventListener('DOMContentLoaded', function() {
       return;
     }
     selectionSubmitted = true;
+    notice.textContent = '';
     results.replaceChildren();
     setUploading(true);
     if (usesJobs) {
@@ -631,30 +724,11 @@ document.addEventListener('DOMContentLoaded', function() {
   window.addEventListener('dragleave', handlePageDragLeave, true);
   window.addEventListener('dragend', handlePageDragEnd, true);
 
-  box.addEventListener('drop', function(e) {
+  window.addEventListener('drop', function(e) {
     e.preventDefault();
-    e.stopPropagation();
     box.classList.remove('drag-active');
-    if (paused || uploading) return;
-    ignoreJobUpdates = true;
-
-    const files = Array.from(e.dataTransfer.files).filter(function(file) {
-      return file.name.toLowerCase().endsWith('.json');
-    });
-
-    if (!files.length) {
-      resetFileSelection();
-      alert('Please drop JSON files only.');
-      return;
-    }
-
-    const transfer = new DataTransfer();
-    files.forEach(function(file) {
-      transfer.items.add(file);
-    });
-    input.files = transfer.files;
-    updateSelectedFiles(files);
-  });
+    if (e.dataTransfer?.files.length) appendFiles(e.dataTransfer.files);
+  }, true);
 
   removeBtn.addEventListener('click', function(e) {
     e.preventDefault();
@@ -662,5 +736,6 @@ document.addEventListener('DOMContentLoaded', function() {
     if (uploading) return;
     ignoreJobUpdates = true;
     resetFileSelection();
+    input.focus();
   });
 });

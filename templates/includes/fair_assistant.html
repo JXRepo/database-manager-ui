@@ -5,10 +5,7 @@
   }
 
   .fair-assistant-widget {
-    position: fixed;
-    right: 22px;
-    bottom: 22px;
-    z-index: 1080;
+    position: relative;
     font-family: "Open Sans", Arial, sans-serif;
   }
 
@@ -16,24 +13,28 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    height: 48px;
-    border: none;
-    border-radius: 50%;
-    background: #2563eb;
-    color: #ffffff;
-    box-shadow: 0 12px 28px rgba(37, 99, 235, 0.28);
+    gap: 7px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid #c6d6e5;
+    border-radius: 20px;
+    background: #fff;
+    color: #1a5380;
+    font-weight: 600;
   }
 
+  .fair-assistant-toggle:hover, .fair-assistant-toggle[aria-expanded=true] { background: #e3eff9; }
+
   .fair-assistant-toggle svg {
-    width: 22px;
-    height: 22px;
+    width: 17px;
+    height: 17px;
   }
 
   .fair-assistant-panel {
     position: absolute;
-    right: 0;
-    bottom: 60px;
+    right: -100px;
+    top: 50px;
+    z-index: 1040;
     display: none;
     width: min(360px, calc(100vw - 32px));
     max-height: calc(100vh - 106px);
@@ -220,10 +221,8 @@
   }
 
   @media (max-width: 576px) {
-    .fair-assistant-widget {
-      right: 16px;
-      bottom: 16px;
-    }
+    .fair-assistant-toggle span { display: none; }
+    .fair-assistant-panel { right: -148px; }
   }
 </style>
 
@@ -235,6 +234,7 @@
 >
   <button class="fair-assistant-toggle" type="button" aria-label="Open FAIR Data Assistant" title="FAIR Data Assistant" aria-expanded="false" aria-controls="fair-assistant-panel">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+    <span>Assistant</span>
   </button>
 
   <div class="fair-assistant-panel" id="fair-assistant-panel" role="dialog" aria-label="FAIR Data Assistant">
@@ -360,14 +360,24 @@ document.addEventListener("DOMContentLoaded", function () {
     toggle.addEventListener("click", function () {
       const isOpen = widget.classList.toggle("is-open");
       toggle.setAttribute("aria-expanded", String(isOpen));
+      toggle.setAttribute("aria-label", isOpen ? "Close FAIR Data Assistant" : "Open FAIR Data Assistant");
       if (isOpen) {
         (input || close).focus();
       }
     });
 
-    close.addEventListener("click", function () {
+    function dismiss() {
       widget.classList.remove("is-open");
       toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "Open FAIR Data Assistant");
+    }
+
+    document.addEventListener("pointerdown", function (event) {
+      if (widget.classList.contains("is-open") && !widget.contains(event.target)) dismiss();
+    });
+
+    close.addEventListener("click", function () {
+      dismiss();
       toggle.focus();
     });
 

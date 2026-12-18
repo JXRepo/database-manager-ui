@@ -1,85 +1,58 @@
-{% extends "layouts/base-auth.html" %}
+{% extends "accounts/account_base.html" %}
 {% load static %}
 
 {% block title %}Login{% endblock title %}
 
-{% block content %}
+{% block account_content %}
+<form method="post">
+  {% csrf_token %}
+  <h1 class="h4 text-center mb-3">Login</h1>
 
-  <div class="auth-main">
-    <div class="auth-wrapper v1">
-      <div class="auth-form">
-        <div class="position-relative my-5">
-          <div class="auth-bg">
-            <span class="r"></span>
-            <span class="r s"></span>
-            <span class="r s"></span>
-            <span class="r"></span>
-          </div>
-          <div class="card mb-0">
-            <form method="post" class="card-body">
-              {% csrf_token %}
+  {% for message in messages %}
+    <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-info{% endif %}" role="alert">{{ message }}</div>
+  {% endfor %}
+  {% if form.non_field_errors %}
+    {% for error in form.non_field_errors %}
+      <span class="d-block text-danger mb-3">{{ error }}</span>
+    {% endfor %}
+  {% endif %}
 
-              <div class="text-center">
-                <a href="{% url "index" %}">
-                  <div class="d-inline-flex align-items-center justify-content-center gap-2">
-                    <img src="{% static "assets/images/logo-icon.svg" %}" alt="Materials Simulation Data Platform" width="35" height="35">
-                    <span class="f-w-600 text-dark">Materials Simulation Data Platform</span>
-                  </div>
-                </a>
-              </div>
-              <h4 class="text-center f-w-500 mt-4 mb-3">Login</h4>
-              
-              {% for message in messages %}
-                <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-info{% endif %}" role="alert">{{ message }}</div>
-              {% endfor %}
-              {% if form.non_field_errors %}
-                {% for error in form.non_field_errors %}
-                  <span class="d-block text-danger mb-3">{{ error }}</span>
-                {% endfor %}
-              {% endif %}
-
-              {% for field in form %}
-              {% if field.name != "remember_me" %}
-              <div class="form-group mb-3">
-                <label class="visually-hidden" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                {{ field }}
-                {% if field.errors %}
-                  <div id="{{ field.auto_id }}_error" class="small text-danger mt-1" role="alert">
-                    {% for error in field.errors %}<div>{{ error }}</div>{% endfor %}
-                  </div>
-                {% endif %}
-              </div>
-              {% endif %}
-              {% endfor %}
-              <div class="d-flex mt-1 justify-content-between align-items-center">
-                <div class="form-check">
-                  {{ form.remember_me }}
-                  <label class="form-check-label text-muted" for="{{ form.remember_me.id_for_label }}">{{ form.remember_me.label }}</label>
-                </div>
-                <a href="{% url 'password_reset' %}" class="text-secondary f-w-400 mb-0">Forgot Password?</a>
-              </div>
-              <small id="remember-me-help" class="d-block mt-1 text-muted">Unchecked: 30 days. Checked: stay signed in while you keep using this site. Always sign out on shared or public computers.</small>
-              <div class="text-center mt-4">
-                <button type="submit" class="btn btn-primary shadow px-sm-4">Login</button>
-              </div>
-              <div class="text-center mt-3">
-                <a id="orcid-login-link" href="{% url 'orcid_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="btn btn-outline-success px-sm-4">
-                  Sign in with ORCID
-                </a>
-              </div>
-              <div class="d-flex justify-content-between align-items-end mt-4">
-                <h6 class="f-w-500 mb-0">Don't have an Account?</h6>
-                <a href="{% url "register" %}" class="link-primary">Create Account</a>
-              </div>
-              <div class="text-center small mt-3"><a href="{% url 'data_privacy' %}">Data and privacy</a></div>
-            </form>
-          </div>
-        </div>
+  {% for field in form %}
+  {% if field.name != "remember_me" %}
+  <div class="form-group mb-3">
+    <label class="form-label mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+    {% if field.errors %}
+      <div id="{{ field.auto_id }}_error" class="small text-danger mt-1" role="alert">
+        {% for error in field.errors %}<div>{{ error }}</div>{% endfor %}
       </div>
-    </div>
+    {% endif %}
   </div>
-
-{% endblock content %}
+  {% endif %}
+  {% endfor %}
+  <div class="d-flex mt-1 justify-content-between align-items-center">
+    <div class="form-check">
+      {{ form.remember_me }}
+      <label class="form-check-label text-muted" for="{{ form.remember_me.id_for_label }}">{{ form.remember_me.label }}</label>
+    </div>
+    <a href="{% url 'password_reset' %}" class="mb-0">Forgot Password?</a>
+  </div>
+  <small id="remember-me-help" class="d-block mt-1 text-muted">A standard login lasts 30 days. Remember me extends it while you use the site. Sign out on shared computers.</small>
+  <div class="text-center mt-4">
+    <button type="submit" class="btn btn-primary w-100">Login</button>
+  </div>
+  <div class="text-center mt-2">
+    <a id="orcid-login-link" href="{% url 'orcid_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}" class="btn btn-outline-success w-100">
+      Sign in with ORCID
+    </a>
+  </div>
+  <div class="d-flex justify-content-between align-items-end mt-4">
+    <h6 class="f-w-500 mb-0">New to the platform?</h6>
+    <a href="{% url "register" %}" class="link-primary">Create account</a>
+  </div>
+  <div class="text-center small mt-3"><a href="{% url 'data_privacy' %}">Data and privacy</a></div>
+</form>
+{% endblock account_content %}
 
 {% block extra_js %}
   <script src="{% static 'assets/js/remember-login.js' %}" defer></script>

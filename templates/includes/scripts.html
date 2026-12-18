@@ -8,7 +8,7 @@
 <script src="{% static "assets/js/pcoded.js" %}"></script>
 <script src="{% static "assets/js/plugins/feather.min.js" %}"></script>
 <script src="{% static 'assets/js/dashboard-init.js' %}"></script>
-{% if request.user.is_authenticated %}
+{% if request.user.is_authenticated and not request.orcid_setup_required %}
 <script src="{% static 'assets/js/upload-host.js' %}" data-jobs-url="{% url 'upload_jobs' %}" data-upload-url="{% url 'upload_json' %}" data-user-id="{{ request.user.pk }}"></script>
 <script src="{% static 'assets/js/getting-started.js' %}" defer></script>
 {% endif %}

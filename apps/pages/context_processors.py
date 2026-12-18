@@ -1,4 +1,5 @@
 from django.db import DatabaseError
+from django.db.models import Count, F, Subquery
 
 from .models import DataNotification, UploadCapacityState
 from .object_storage import with_object_labels
@@ -39,22 +40,24 @@ def shared_data_notifications(request):
             "shared_data_notifications": [],
         }
 
-    notification_queryset = (
-        DataNotification.for_recipient(user)
-        .select_related("actor", "data_object", "data_object__owner")
-        .order_by("is_read", "-created_at")
-    )
+    visible = DataNotification.for_recipient(user)
+    unread = visible.filter(is_read=False).order_by().values("recipient_id").annotate(n=Count("pk")).values("n")
+    # Keep the badge and its five rows on the same permission snapshot.
+    recent = visible.annotate(
+        unread_count=Subquery(unread), actor_name=F("actor__username"),
+    ).order_by("is_read", "-created_at", "-pk")
 
     notifications = []
-
-    for notification in with_object_labels(notification_queryset, prefix="data_object__")[:5]:
+    unread_count = 0
+    for notification in with_object_labels(recent, prefix="data_object__")[:5]:
+        unread_count = notification.unread_count or 0
         notifications.append(
             {
                 "notification_id": notification.id,
                 "data_object_id": notification.data_object_id,
                 "id": notification.data_object_id,
                 "title": notification.display_title,
-                "owner": notification.actor.username,
+                "owner": notification.actor_name,
                 "message": notification.message,
                 "is_read": notification.is_read,
                 "created_at": notification.created_at,
@@ -63,6 +66,6 @@ def shared_data_notifications(request):
         )
 
     return {
-        "shared_data_count": notification_queryset.filter(is_read=False).count(),
+        "shared_data_count": unread_count,
         "shared_data_notifications": notifications,
     }

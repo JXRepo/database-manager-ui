@@ -1,5 +1,6 @@
 import cProfile
 import copy
+import json
 from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 
@@ -115,6 +116,48 @@ class ChartsTests(TestCase):
         if any(key in query for key in (*FILTER_KEYS, *VIEW_KEYS)):
             query.setdefault("show", "objects")
         return self.client.get(parts.path, query)
+
+    def test_figure_scope_and_statistics(self):
+        """Only plotted statistics leave the server for the local figure editor"""
+        self.create_object(identifier="unpublished-identifier", title="Never in a figure")
+        self.create_object(identifier="second", global_temperature=305, stress={}, phase=[
+            {"phase_name": "Copper", "orientation": {"grain_count": 342}},
+            {"phase_name": "Nickel", "orientation": {"grain_count": 344}},
+        ])
+        self.create_object(identifier="own", access="c", software="Embargoed")
+        received = self.create_object(identifier="other", owner=self.other, access="c", software="Received")
+        received.shared_users.add(self.viewer)
+        response = self.statistics()
+        figures = response.context["chart_figures"]
+        self.assertEqual(set(figures), {"phase", "results", "models", "loading", "temperature",
+                                        "grain_count", "texture", "software"})
+        self.assertEqual(figures["phase"]["rows"][0], {"label": "Copper", "count": 2, "matched": 1})
+        self.assertEqual([row["count"] for row in figures["results"]["rows"]], [1, 1])
+        self.assertEqual(figures["loading"]["counts"], [[2]])
+        self.assertEqual(figures["grain_count"]["values"], ["342", "342.50", "343", "343.50", "344"])
+        self.assertEqual(figures["grain_count"]["observations"], 3)
+        self.assertEqual(figures["grain_count"]["objects"], 2)
+        self.assertEqual([row["inclusive"] for row in figures["temperature"]["bins"]], [False, True])
+        for forbidden in ("Never in a figure", "unpublished-identifier", "url", "Received", "Embargoed"):
+            self.assertNotIn(forbidden, json.dumps(figures))
+        mine = self.statistics(scope="mine", include_private="1").context["chart_figures"]
+        self.assertIn("Embargoed", json.dumps(mine))
+        self.assertNotIn("Received", json.dumps(mine))
+        listing = self.client.get(reverse("charts"), {"show": "objects"})
+        self.assertNotContains(listing, 'id="chart-figures"')
+
+    def test_figure_categories_preserve_window_and_escape_supplied_labels(self):
+        """More categories exports the current slice without silently adding later pages"""
+        for index in range(34):
+            self.create_object(identifier=str(index), software=f"App {index:02d} </script><img src=x>")
+        response = self.statistics(panel="more-software", part="2")
+        figures = response.context["chart_figures"]
+        self.assertEqual(len(figures["software"]["rows"]), 6)
+        more = figures["more-software"]
+        self.assertEqual(len(more["rows"]), 4)
+        self.assertTrue(more["rows"][0]["label"].startswith("App 30"))
+        self.assertEqual(more["categories"], 34)
+        self.assertNotContains(response, "</script><img src=x>")
 
     def test_dashboard_prioritizes_eight_charts_without_a_filter_form(self):
         """
@@ -365,6 +408,32 @@ class ChartsTests(TestCase):
         self.assertContains(response, "4 phase observations: one grain number per phase")
         multi.refresh_from_db()
         self.assertEqual([phase["orientation"]["grain_count"] for phase in multi.data["phase"]], [10, 20, 30])
+
+    def test_enlarged_quartile_detail_keeps_the_full_range_for_extreme_counts(self):
+        """Show the middle range only when it would collapse at the full scale"""
+        base = 10 ** 50
+        self.create_object(phase=[
+            {"phase_name": str(i), "orientation": {"grain_count": count}}
+            for i, count in enumerate([base, base + 1, base + 2, base + 5, base * 2])
+        ])
+        response = self.statistics()
+        plot = response.context["primary_distributions"][1]["box_plot"]
+        self.assertAlmostEqual(plot["detail_fraction"], 0.25)
+        self.assertLess(plot["width"], 0.01)
+        self.assertGreater(plot["maximum_x"] - plot["minimum_x"], 150)
+        self.assertContains(response, "Enlarged Q1 to Q3")
+        spec = response.context["chart_figures"]["grain_count"]
+        self.assertEqual(spec["detail_fraction"], 0.25)
+        self.assertEqual(Decimal(spec["values"][-1]), base * 2)
+
+    def test_equal_quartiles_do_not_suggest_a_nonzero_spread(self):
+        self.create_object(phase=[
+            {"phase_name": str(i), "orientation": {"grain_count": count}}
+            for i, count in enumerate([50, 50, 50, 50, 5000])
+        ])
+        response = self.statistics()
+        self.assertIsNone(response.context["chart_figures"]["grain_count"]["detail_fraction"])
+        self.assertNotContains(response, "Enlarged Q1 to Q3")
 
     def test_grain_box_preserves_large_neighbors_and_constant_observations(self):
         """

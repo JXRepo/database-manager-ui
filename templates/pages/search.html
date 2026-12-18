@@ -4,6 +4,8 @@
 {% block title %}Search{% endblock title %}
 
 {% block content %}
+<link href="{% static 'assets/css/object-results.css' %}" rel="stylesheet">
+<script src="{% static 'assets/js/object-results.js' %}" defer></script>
 <style>
 
     .search-hero-wrap {
@@ -39,9 +41,6 @@
     font-weight: 600;
     padding: 0 22px;
   }
-
-
-
 
 .search-secondary-row {
   display: flex;
@@ -93,9 +92,6 @@
     justify-content: flex-start;
   }
 }
-
-
-
 
   .advanced-panel {
     margin-top: 18px;
@@ -218,8 +214,6 @@
     }
   }
 
-
-
   @media (max-width: 768px) {
     .search-main-row {
       flex-direction: column;
@@ -230,13 +224,6 @@
       width: 100%;
     }
   }
-
-
-
-
-
-
-
 
   .search-bar-card {
     border: 1px solid #e9ecef;
@@ -334,309 +321,11 @@
     white-space: nowrap;
   }
 
-  .access-badge-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
   .live-data-empty {
     border: 1px dashed #dbe2ea;
     border-radius: 12px;
     color: #6b7280;
     padding: 12px;
-  }
-
-  .tag-container {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .tag {
-    background: #e0f2fe;
-    color: #0369a1;
-    border-radius: 999px;
-    padding: 3px 9px;
-    font-size: 0.75rem;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-
-  .badge-icon {
-    width: 13px;
-    height: 13px;
-    margin-right: 5px;
-    vertical-align: -1px;
-  }
-
-  .badge-public {
-    background: #dcfce7;
-    color: #166534;
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  .badge-private {
-    background: #e2e8f0;
-    color: #334155;
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  .soft-accordion .accordion-item {
-    border: 1px solid #e9ecef !important;
-    border-radius: 18px !important;
-    overflow: hidden;
-    background: #ffffff;
-    box-shadow: 0 2px 10px rgba(16, 24, 40, 0.04);
-    transition:
-      transform 0.28s ease,
-      box-shadow 0.28s ease,
-      border-color 0.28s ease;
-  }
-
-  .soft-accordion .accordion-item + .accordion-item {
-    margin-top: 16px;
-  }
-
-  .soft-accordion .accordion-item.open-soft {
-    border-color: #dbeafe !important;
-    box-shadow: 0 14px 32px rgba(59, 130, 246, 0.10);
-  }
-
-  .soft-accordion .accordion-button {
-    background: #ffffff !important;
-    color: #495057 !important;
-    font-weight: 500;
-    padding: 1.15rem 1.35rem;
-    border: none !important;
-    box-shadow: none !important;
-  }
-
-  .result-selection-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 14px;
-    padding: 12px 14px;
-    border: 1px solid #e9ecef;
-    border-radius: 16px;
-    background: #ffffff;
-    box-shadow: 0 2px 10px rgba(16, 24, 40, 0.04);
-  }
-
-  .selection-left {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 12px;
-    color: #374151;
-    font-weight: 600;
-  }
-
-  .badge-shared {
-    background: #dbeafe;
-    color: #1d4ed8;
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  .selection-count {
-    color: #6b7280;
-    font-size: 0.9rem;
-    font-weight: 500;
-  }
-
-  .result-heading-row {
-    display: flex;
-    align-items: stretch;
-    background: #ffffff;
-  }
-
-  .result-select-cell {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding-left: 1.1rem;
-    padding-right: 0.2rem;
-  }
-
-  .result-select-cell .form-check-input {
-    width: 1.05rem;
-    height: 1.05rem;
-    cursor: pointer;
-  }
-
-  .result-heading-row .accordion-button {
-    flex: 1;
-    min-width: 0;
-  }
-
-  @media (max-width: 768px) {
-    .result-selection-toolbar {
-      align-items: stretch;
-      flex-direction: column;
-    }
-  }
-
-  .soft-accordion .accordion-button.collapsed {
-    border-radius: 18px !important;
-  }
-
-  .soft-accordion .accordion-button:not(.collapsed) {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%) !important;
-    color: #25364d !important;
-  }
-
-  .soft-accordion .accordion-button:focus {
-    box-shadow: none !important;
-    border: none !important;
-  }
-
-  .soft-accordion .accordion-body {
-    background: #fcfcfd;
-    padding: 1.2rem 1.35rem 1.3rem 1.35rem;
-    border-top: 1px solid #f1f3f5;
-  }
-
-  .summary-grid {
-    width: 100%;
-    display: block;
-    min-width: 0;
-  }
-
-  .summary-title-row {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    min-width: 0;
-    width: 100%;
-  }
-
-  .summary-title-row .main {
-    color: #1f2937;
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .summary-title-row .time {
-    color: #9ca3af;
-    font-weight: 400;
-    white-space: nowrap;
-    flex-shrink: 0;
-    max-width: 55%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  @media (max-width: 768px) {
-    .summary-title-row {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 3px;
-    }
-
-    .summary-title-row .time {
-      white-space: normal;
-      overflow-wrap: anywhere;
-      max-width: none;
-    }
-
-    .summary-separator {
-      display: none;
-    }
-  }
-
-  .summary-identifier {
-    color: #6b7280;
-    font-size: 0.82rem;
-    font-weight: 500;
-    margin-top: 3px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .summary-meta-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 4px;
-    margin-right: 12px;
-  }
-
-  .summary-meta-row .summary-identifier {
-    flex: 1;
-    min-width: 0;
-    margin-top: 0;
-  }
-
-  .summary-access-badge {
-    display: inline-flex;
-    align-items: center;
-    flex-shrink: 0;
-    margin-left: auto;
-  }
-
-  .detail-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-    margin-bottom: 16px;
-  }
-
-  @media (max-width: 1200px) {
-    .detail-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @media (max-width: 768px) {
-    .detail-grid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .detail-card {
-    background: linear-gradient(180deg, #f8fbff 0%, #eef6ff 100%);
-    border: 1px solid #dbeafe;
-    border-radius: 14px;
-    padding: 12px 14px;
-    box-shadow: 0 2px 6px rgba(59, 130, 246, 0.08);
-  }
-
-  .detail-label {
-    font-size: 0.86rem;
-    color: #3f6db3;
-    margin-bottom: 4px;
-    font-weight: 600;
-  }
-
-  .detail-value {
-    color: #374151;
-    word-break: break-word;
-  }
-
-  .detail-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 10px;
-  }
-
-  .detail-actions .btn {
-    border-radius: 10px;
-    padding: 0.42rem 0.9rem;
-    font-weight: 500;
   }
 
   @media (max-width: 768px) {
@@ -698,7 +387,6 @@
           <form method="get" id="advancedSearchForm">
             {% if graph_context %}<input type="hidden" name="graph_context" value="{{ graph_context }}">{% endif %}
 
-
             <div class="search-main-row">
               <input
                 type="text"
@@ -711,7 +399,6 @@
               >
               <button type="submit" class="btn btn-primary search-main-submit">Search</button>
             </div>
-
 
                 <div class="search-secondary-row">
                   <button
@@ -922,22 +609,11 @@
               </template>
             </div>
 
-
-
-<!--            <div class="search-actions-row">-->
-<!--              <a href="{% url 'search' %}" class="btn btn-light">Clear</a>-->
-<!--            </div>-->
-
-
-
-
           </form>
-
 
         </div>
       </div>
     </div>
-
 
     {% if search_performed %}
       {% if not search_errors %}
@@ -949,29 +625,7 @@
         {% csrf_token %}
         {% if graph_context %}<input type="hidden" name="graph_context" value="{{ graph_context }}">{% endif %}
 
-        <div class="result-selection-toolbar">
-          <div class="selection-left">
-            <label class="mb-0">
-              <input type="checkbox" class="form-check-input me-2" id="selectAllResults">
-              {% if result_page.has_other_pages %}Select this page{% else %}Select all{% endif %}
-            </label>
-            <span class="selection-count" id="selectedResultCount">0 selected</span>
-          </div>
-
-          <div class="d-flex flex-wrap gap-2 justify-content-end">
-            <button type="submit" formaction="{% url 'graph_selection_create' %}"
-              class="btn btn-outline-primary btn-sm" id="graphSelectedButton"{% if graph_navigation_error %} disabled data-context-invalid="true"{% endif %}>
-              {% if graph_context %}Add selected objects{% else %}Open selection in Graph{% endif %}
-            </button>
-            <button type="submit" class="btn btn-primary btn-sm" id="exportSelectedButton" disabled>
-              Export Selected Data Objects as JSON
-            </button>
-            <button type="submit" formaction="{% url 'export_selected_search_csv' %}"
-              class="btn btn-outline-primary btn-sm" id="exportSelectedCSVButton" disabled>
-              Export Curves as CSV
-            </button>
-          </div>
-        </div>
+        {% include "includes/object_actions.html" with form_id="searchSelectionForm" %}
 
         <div class="accordion soft-accordion" id="searchResultAccordion">
           {% for obj in data_objects %}
@@ -996,28 +650,9 @@
                     aria-expanded="false"
                     aria-controls="collapse{{ obj.id }}"
                   >
-                    <div class="summary-grid">
-                      <div class="summary-title-row">
-                        <span class="main">
-                          {{ obj.search_display_name }}
-                        </span>
-                        <span class="summary-separator" aria-hidden="true">&nbsp;|&nbsp;</span>
-                        <span class="time">
-                          {{ obj.owner.username }} | {{ obj.uploaded_at|date:"Y-m-d H:i" }}
-                        </span>
-                      </div>
-                      <div class="summary-meta-row">
-                        {% if obj.data.identifier %}
-                          <div class="summary-identifier">Identifier: {{ obj.data.identifier }}</div>
-                        {% endif %}
-                        {% if obj.access_type == "all" %}
-                          <span class="badge badge-public summary-access-badge"><i data-feather="unlock" class="badge-icon"></i>Public</span>
-                        {% else %}
-                          <span class="badge badge-private summary-access-badge"><i data-feather="lock" class="badge-icon"></i>Private</span>
-                        {% endif %}
-                      </div>
-                    </div>
+                    {% include "includes/result_heading.html" %}
                   </button>
+                  <a class="object-detail-link" href="{% url 'json_data_detail' obj.id %}{% if graph_context %}?graph_context={{ graph_context|urlencode }}{% endif %}" aria-label="View details for {{ obj.search_display_name }}">Details</a>
                 </div>
               </h2>
 
@@ -1038,23 +673,23 @@
                               {% for badge in field.badges %}
                                 {% if badge == "Public" %}
                                   <span class="badge badge-public">
-                                    <i data-feather="unlock" class="badge-icon"></i>
+                                    <i class="ti ti-world" aria-hidden="true"></i>
                                     {{ badge }}
                                   </span>
                                 {% elif badge == "Shared" %}
                                   <span class="badge badge-shared">
-                                    <i data-feather="users" class="badge-icon"></i>
+                                    <i class="ti ti-users" aria-hidden="true"></i>
                                     {{ badge }}
                                   </span>
                                 {% else %}
                                   <span class="badge badge-private">
-                                    <i data-feather="lock" class="badge-icon"></i>
+                                    <i class="ti ti-lock" aria-hidden="true"></i>
                                     {{ badge }}
                                   </span>
                                 {% endif %}
                               {% empty %}
                                 <span class="badge badge-private">
-                                  <i data-feather="lock" class="badge-icon"></i>
+                                  <i class="ti ti-lock" aria-hidden="true"></i>
                                   {{ field.value }}
                                 </span>
                               {% endfor %}
@@ -1073,11 +708,6 @@
                     {% endfor %}
                   </div>
 
-                  <div class="detail-actions">
-                    <a href="{% url 'json_data_detail' obj.id %}" class="btn btn-outline-primary btn-sm">
-                      More
-                    </a>
-                  </div>
                 </div>
               </div>
             </div>
@@ -1088,7 +718,7 @@
       {% else %}
       <div class="card">
         <div class="card-body">
-          <p class="mb-0">{% if search_errors %}Correct the search conditions above and search again.{% else %}No matching data found{% endif %}</p>
+          <p class="mb-0">{% if search_errors %}Correct the search conditions above and search again.{% else %}No matching data found. Try fewer search terms or clear a filter.{% endif %}</p>
         </div>
       </div>
       {% endif %}
@@ -1115,70 +745,15 @@
   </div>
 </div>
 
-
 <script src="{% static 'assets/js/advanced-search.js' %}"></script>
 <script nonce="{{ request.script_nonce }}">
   document.addEventListener("DOMContentLoaded", function () {
-    const collapses = document.querySelectorAll(".soft-accordion .accordion-collapse");
-    const resultCheckboxes = Array.from(document.querySelectorAll(".result-checkbox"));
-    const selectAllResults = document.getElementById("selectAllResults");
-    const selectedResultCount = document.getElementById("selectedResultCount");
-    const graphSelectedButton = document.getElementById("graphSelectedButton");
-    const exportSelectedButton = document.getElementById("exportSelectedButton");
-    const exportSelectedCSVButton = document.getElementById("exportSelectedCSVButton");
     const liveDataList = document.getElementById("liveDataList");
     const liveDataStatus = document.getElementById("liveDataStatus");
     const liveDataCount = document.getElementById("liveDataCount");
     const liveDataSubtitle = document.getElementById("liveDataSubtitle");
     const liveDataEndpoint = "{% url 'search_live_data_objects' %}";
     let liveDataLoading = false;
-
-    function updateSelectionState() {
-      const selectedCount = resultCheckboxes.filter(function (checkbox) {
-        return checkbox.checked;
-      }).length;
-
-      if (selectedResultCount) {
-        selectedResultCount.textContent =
-          selectedCount === 1 ? "1 selected" : `${selectedCount} selected`;
-      }
-
-      if (exportSelectedButton) {
-        exportSelectedButton.disabled = selectedCount === 0;
-      }
-      if (graphSelectedButton) {
-        graphSelectedButton.disabled = selectedCount === 0 || graphSelectedButton.dataset.contextInvalid === 'true';
-      }
-      if (exportSelectedCSVButton) {
-        exportSelectedCSVButton.disabled = selectedCount === 0;
-      }
-
-      if (selectAllResults) {
-        selectAllResults.checked =
-          resultCheckboxes.length > 0 && selectedCount === resultCheckboxes.length;
-        selectAllResults.indeterminate =
-          selectedCount > 0 && selectedCount < resultCheckboxes.length;
-      }
-    }
-
-    if (selectAllResults) {
-      selectAllResults.addEventListener("change", function () {
-        resultCheckboxes.forEach(function (checkbox) {
-          checkbox.checked = selectAllResults.checked;
-        });
-        updateSelectionState();
-      });
-    }
-
-    resultCheckboxes.forEach(function (checkbox) {
-      checkbox.addEventListener("click", function (event) {
-        event.stopPropagation();
-      });
-      checkbox.addEventListener("change", updateSelectionState);
-    });
-
-    updateSelectionState();
-    window.addEventListener("pageshow", updateSelectionState);
 
     function createLiveDataItem(item) {
       const link = document.createElement("a");
@@ -1301,36 +876,6 @@
         }
       });
     }
-
-    collapses.forEach(function (collapseEl) {
-      collapseEl.addEventListener("show.bs.collapse", function () {
-        const item = collapseEl.closest(".accordion-item");
-        if (item) {
-          item.classList.add("open-soft");
-        }
-      });
-
-      collapseEl.addEventListener("hide.bs.collapse", function () {
-        const item = collapseEl.closest(".accordion-item");
-        if (item) {
-          item.classList.remove("open-soft");
-        }
-      });
-
-      collapseEl.addEventListener("shown.bs.collapse", function () {
-        const item = collapseEl.closest(".accordion-item");
-        if (item) {
-          item.classList.add("open-soft");
-        }
-      });
-
-      collapseEl.addEventListener("hidden.bs.collapse", function () {
-        const item = collapseEl.closest(".accordion-item");
-        if (item) {
-          item.classList.remove("open-soft");
-        }
-      });
-    });
 
     if (window.feather) {
       feather.replace();

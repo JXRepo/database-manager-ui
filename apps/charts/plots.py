@@ -378,14 +378,19 @@ def heatmap_plot(matrix, limit=6):
             row = counts.get((type_row["label"].casefold(), mode_row["label"].casefold()), {})
             count = row.get("count", 0)
             strength = count / maximum
-            color = "#f1f5f8" if not count else "#{:02x}{:02x}{:02x}".format(
+            rgb = (241, 245, 248) if not count else (
                 round(226 - strength * 204), round(237 - strength * 149), round(246 - strength * 117))
+            # Switch between black and white where their contrast ratios cross.
+            luminance = sum(
+                weight * (((value / 255 + .055) / 1.055) ** 2.4 if value > 10 else value / 3294.6)
+                for value, weight in zip(rgb, (.2126, .7152, .0722))
+            )
             cells.append({**row, "type": type_row["label"], "mode": mode_row["label"], "count": count,
                           "percent": row.get("percent", 0), "percent_label": row.get("percent_label", "0.0"),
                           "x": round(116 + x_index * width, 2), "y": round(16 + y_index * height, 2),
-                          "width": round(width - 3, 2), "height": round(height - 3, 2), "color": color,
+                          "width": round(width - 3, 2), "height": round(height - 3, 2), "color": "#%02x%02x%02x" % rgb,
                           "center_x": round(116 + (x_index + .5) * width - 1.5, 2),
-                          "center_y": round(16 + (y_index + .5) * height - 1.5, 2), "dark": strength >= .7})
+                          "center_y": round(16 + (y_index + .5) * height - 1.5, 2), "dark": luminance < .179})
     return {
         "cells": cells, "maximum": maximum,
         "height": grid_height + 76, "grid_height": grid_height - 3, "mode_y": grid_height + 24,
@@ -420,13 +425,20 @@ def box_plot(distribution):
     scale = axis_scale(values)
     with localcontext() as context:
         context.prec = scale["precision"]
-        positions = [float((value - scale["minimum"]) / (scale["maximum"] - scale["minimum"])) * 300 + 40
+        positions = [float((value - scale["minimum"]) / (scale["maximum"] - scale["minimum"]))
                      for value in values]
-    low, q1, median, q3, high = positions
+        # A long whisker can compress both quartiles to the same display pixel.
+        # Keep the full scale and compute a separate linear detail before conversion to float.
+        detail_fraction = None
+        if positions[3] - positions[1] < .05 and values[1] < values[3]:
+            detail_fraction = float((values[2] - values[1]) / (values[3] - values[1]))
+    low, q1, median, q3, high = (40 + 300 * position for position in positions)
     ticks = scale["ticks"]
     if max(len(tick["label"]) for tick in ticks) > 5 and len(ticks) > 3:
         ticks = [ticks[index] for index in sorted({0, (len(ticks) - 1) // 2, len(ticks) - 1})]
-    return {**box, "minimum_x": low, "q1_x": q1, "median_x": median, "q3_x": q3, "maximum_x": high,
+    return {**box, "positions": positions, "minimum_x": low, "q1_x": q1, "median_x": median, "q3_x": q3, "maximum_x": high,
+            "detail_fraction": detail_fraction,
+            "detail_x": 180 + detail_fraction * 150 if detail_fraction is not None else None,
             "width": q3 - q1, "constant": values[0] == values[-1], "offset": scale["offset"],
             "ticks": [{**tick, "x": round(40 + tick["position"] * 300, 2),
                        "anchor": "start" if index == 0 else "end" if index == len(ticks) - 1 else "middle"}

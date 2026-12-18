@@ -129,7 +129,8 @@ class ORCIDAccountSetupMiddleware(MiddlewareMixin):
         HttpResponseRedirect or None
             Setup redirect, or no intervention for an allowed request.
         """
-        if not requires_orcid_account_setup(request.user):
+        request.orcid_setup_required = requires_orcid_account_setup(request.user)
+        if not request.orcid_setup_required:
             return None
         if request.resolver_match.view_name in {
             "orcid_setup_credentials",

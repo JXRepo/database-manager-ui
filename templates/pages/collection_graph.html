@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 {% load static %}
-{% block title %}{{ workspace_title }} · {% if collection %}Collections{% else %}Graph{% endif %}{% endblock title %}
+{% block title %}{{ workspace_title }} · {{ workspace_section }}{% endblock title %}
 {% block extrastyle %}
 <link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/research-collections.css' %}">
@@ -11,12 +11,14 @@
 <link rel="stylesheet" href="{% static 'assets/css/study-map.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/study-details.css' %}">
 <link rel="stylesheet" href="{% static 'assets/css/study-analyses.css' %}">
+{% if study_map.figure or study_curves or relationship_graph.count %}<link rel="stylesheet" href="{% static 'assets/css/figure-export.css' %}">{% endif %}
 {% endblock extrastyle %}
 {% block content %}
+{% if study_map.figure or study_curves or relationship_graph.count %}{% include 'includes/figure_export.html' %}{% endif %}
 <main class="pc-container graph-page collection-page study-page">
   <div class="pc-content">
     <div class="page-header"><div class="page-block">
-      <div class="page-header-title"><h1 class="h5 m-b-10">{% if collection %}Collections{% else %}Graph{% endif %}</h1></div>
+      <div class="page-header-title"><h1 class="h5 m-b-10">{{ workspace_section }}</h1></div>
       <ul class="breadcrumb" aria-label="Breadcrumb"><li class="breadcrumb-item"><a href="{% url 'index' %}">Home</a></li><li class="breadcrumb-item">{% if collection %}<a href="{% url 'collection_index' %}">Collections</a>{% else %}<a href="{% url 'graph' %}">Graph</a>{% endif %}</li><li class="breadcrumb-item" aria-current="page">{% if collection %}Collection{% else %}Selection{% endif %}</li></ul>
     </div></div>
     {% for message in messages %}<div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% elif message.tags == 'warning' %}alert-warning{% else %}alert-info{% endif %}" role="status">{{ message }}</div>{% endfor %}
@@ -157,5 +159,9 @@
 <script src="{% static 'assets/js/study-state.js' %}" defer></script>
 <script src="{% static 'assets/js/study-details.js' %}" defer></script>
 <script src="{% static 'assets/js/study-analyses.js' %}" defer></script>
+{% if study_map.figure or study_curves %}
+{% if study_map.figure %}{{ study_map.figure|json_script:"study-map-figure" }}{% endif %}
+<script src="{% static 'assets/js/study-figures.js' %}" defer></script>
+{% endif %}
 <script src="{% static 'assets/js/study-curves.js' %}" defer></script>
 {% endblock content %}

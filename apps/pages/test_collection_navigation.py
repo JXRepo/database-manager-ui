@@ -3,7 +3,7 @@ Exercise continued selection and private return navigation through real views
 """
 
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
@@ -329,10 +329,15 @@ class CollectionNavigationTests(TestCase):
         self.assertEqual(continued.context["result_count"], plain.context["result_count"])
         self.assertEqual(continued.context["keyword"], "copper")
         self.assertEqual(continued.context["graph_add_label"], f"Add to {self.collection.title}")
-        params = {"software": "ABAQUS", "graph_context": token}
+        params = {"software": "ABAQUS", "find": "Steel", "graph_context": token}
         filtered = self.client.get(reverse("json_data_list"), params)
         self.assertEqual([obj.pk for obj in filtered.context["data_objects"]], [self.second.pk])
         self.assertEqual(filtered.context["graph_context"], token)
+        for page, obj in ((filtered, self.second), (continued, self.public)):
+            path = reverse("json_data_detail", args=[obj.pk]) + "?" + urlencode({"graph_context": token})
+            self.assertContains(page, f'href="{path}"')
+            self.assertNotContains(page, 'name="start" value="compare"')
+            self.assertEqual(self.client.get(path).context["graph_return_url"], workspace.context["graph_return_url"])
 
     def test_signed_payload_cannot_supply_an_arbitrary_destination(self):
         """

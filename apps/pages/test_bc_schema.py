@@ -319,6 +319,7 @@ class MechanicalBCSchemaTests(TestCase):
                     row = group["rows"][0]
                     layout = row["target_layout"]
                     self.assertEqual(layout["kind"], "face")
+                    self.assertTrue(row["item"]["projection_supported"])
                     self.assertIs(row["item"], items[0])
                     self.assertEqual([v["name"] for v in layout["vertices"]], vertices)
                     corners = {(v["row"], v["column"]): v["name"] for v in layout["vertices"]}
@@ -353,6 +354,21 @@ class MechanicalBCSchemaTests(TestCase):
                 row = next(row for row in rows if row["source_index"] == 0)
                 self.assertEqual(row["target_layout"], {})
                 self.assertEqual(row["item"]["vertices"], vertices)
+                self.assertFalse(row["item"]["projection_supported"])
+
+    def test_only_complete_known_targets_can_be_projected_in_the_cube_or_figures(self):
+        for vertices, valid in (
+            (["V010"], True), (["v010", "v110"], True), (["missing"], False),
+            (["V000", "V010", "V001"], False), (["V001", "V001"], False),
+        ):
+            item = _build_mechanical_bc_items({"mechanical_BC": [{"vertex_list": vertices}]})[0]
+            self.assertEqual(item["projection_supported"], valid)
+        tensor = {"loading_type": "stress", "constraints": ["loaded"],
+                  "applied_load": [{"magnitude": {"xy": 1}}],
+                  "vertex_list": ["V000", "V100", "V010", "V110", "V001", "V101", "V011", "unknown"]}
+        item = _build_mechanical_bc_items({"mechanical_BC": [tensor]})[0]
+        self.assertFalse(item["projection_supported"])
+        self.assertEqual(item["tensor_loads"][0]["magnitude"], {"xy": 1})
 
     def test_edge_detail_groups_unused_points_and_omits_empty_target_groups(self):
         """

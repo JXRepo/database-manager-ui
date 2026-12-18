@@ -1,5 +1,6 @@
 import json
 import math
+import secrets
 from contextlib import closing
 from tempfile import SpooledTemporaryFile
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -15,9 +16,10 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth.models import User
 from apps.pages.models import Product
 from django.core import serializers
+from django.core.paginator import Paginator
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -30,6 +32,7 @@ from .object_storage import with_object_labels
 from .research_collections import UNAVAILABLE_SELECTION, accessible_objects, json_export_response, parse_object_ids
 from .forms import AccountSettingsForm, ORCIDAccountSetupForm, JSONUploadForm
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
+from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from apps.dyn_api.helpers import validate_json
 from apps.dyn_api.metadata_compat import MECHANICAL_RESULT_GROUPS, field_name, field_value, metadata_view, set_field_value
@@ -56,8 +59,8 @@ from .advanced_search import (
     get_field_option,
     get_field_operators,
     matches_conditions,
-    matches_whole_words,
     parse_conditions,
+    whole_word_matcher,
 )
 from .orcid_auth import (
     ORCID_TRANSACTION_SESSION_KEY,
@@ -142,6 +145,21 @@ def index(request):
     """
 
     return render(request, "pages/index.html")
+
+
+@require_http_methods(["GET", "HEAD"])
+@never_cache
+def download_example_json(request):
+    """Give each practice download its own identifiers without creating or reserving any objects"""
+    source = settings.BASE_DIR / "static" / "assets" / "examples" / "private-example.json"
+    records = json.loads(source.read_text(encoding="utf-8"))
+    sample = secrets.token_hex(12)
+    for index, record in enumerate(records, 1):
+        record["identifier"] = f"example-{sample}-{index}"
+    return JsonResponse(
+        records, safe=False, json_dumps_params={"indent": 2},
+        headers={"Content-Disposition": content_disposition_header(True, source.name)},
+    )
 
 
 @require_http_methods(["GET", "HEAD"])
@@ -1550,13 +1568,6 @@ def _normalize_search_value(value):
     return str(value)
 
 
-def _split_keyword_terms(keyword):
-    """
-    Split the basic search keyword into required terms
-    """
-    return [term for term in keyword.casefold().split() if term]
-
-
 def _assistant_text(value):
     """
     Return compact text for assistant answers
@@ -1893,7 +1904,7 @@ def _build_basic_search_text(obj, access_text, data=None):
     Parameters
     ----------
     obj : JSONData
-        Accessible data object with its owner available.
+        Accessible data object with the current uploader username.
     access_text : str
         Access description for the current viewer.
     data : dict or None, optional
@@ -1909,7 +1920,7 @@ def _build_basic_search_text(obj, access_text, data=None):
     text = getattr(obj, "keyword_text", None)
     if text is None:
         text = basic_search_content(data)
-    return f"{text} {obj.owner.username} {access_text}".casefold()
+    return f"{text} {obj.uploader_name} {access_text}"
 
 
 def _build_search_text(obj, field):
@@ -2143,7 +2154,7 @@ def _find_share_user(identifier, *, lock=False):
 def _list_records(queryset):
     """Keep live sharing indicators separate from cached descriptive fields"""
     shares = JSONData.shared_users.through.objects.filter(jsondata_id=OuterRef("pk"))
-    rows = queryset.select_related("owner").annotate(has_shared_users=Exists(shares))
+    rows = queryset.only("owner_id", "access_type", "uploaded_at").annotate(has_shared_users=Exists(shares))
     return listing_records(rows)
 
 
@@ -2168,7 +2179,9 @@ def json_data_list_view(request):
         JSONData.objects.filter(owner=request.user).order_by("-uploaded_at", "-pk"),
     )
     results = ObjectResults(request.GET)
-    filtered = filter_my_data_objects(data_objects, request.GET, prepare=_prepare_list_object, results=results)
+    filtered = filter_my_data_objects(
+        data_objects, request.GET, prepare=_prepare_list_object, normalize=_normalize_search_value, results=results,
+    )
 
     context = {
         **filtered,
@@ -2258,24 +2271,30 @@ def delete_selected_my_data_objects_view(request):
     return redirect("json_data_list")
 
 
-def _get_shared_with_me_objects(user):
-    """
-    Return prepared data objects explicitly shared with one user
-    """
-    data_objects = (
-        JSONData.objects
-        .filter(shared_users=user, access_type="c")
-        .exclude(owner=user)
-        .order_by("-uploaded_at", "-pk")
-    )
+ACTIVITY_PAGE_SIZE = 50
 
-    return [_prepare_list_object(obj, data=obj.list_fields) for obj in _list_records(data_objects)]
+
+def _get_shared_with_me_objects(user, number):
+    """Fetch only the labels on the requested page of current private grants"""
+    records = with_object_labels(
+        JSONData.objects.filter(shared_users=user, access_type="c").exclude(owner=user)
+        .select_related("owner").only("owner__username", "uploaded_at").order_by("-uploaded_at", "-pk")
+    )
+    page = Paginator(records, ACTIVITY_PAGE_SIZE).get_page(number)
+    for obj in page.object_list:
+        obj.display_identifier = field_value(obj.object_labels, "identifier")
+        title = _assistant_text(field_value(obj.object_labels, "title"))
+        obj.display_name = title or obj.display_identifier or "Data object"
+    return page
 
 
 def _get_share_events(user):
     """
     Return share events created by one user
     """
+    current = JSONData.shared_users.through.objects.filter(
+        jsondata_id=OuterRef("data_object_id"), user_id=OuterRef("recipient_id"),
+    )
     return with_object_labels(
         DataNotification.objects
         .filter(
@@ -2283,8 +2302,10 @@ def _get_share_events(user):
             data_object__owner=user,
             notification_type=DataNotification.TYPE_SHARED_DATA,
         )
-        .select_related("recipient", "data_object", "data_object__owner")
-        .order_by("-created_at"),
+        .select_related("recipient", "data_object")
+        .only("recipient__username", "recipient__is_active", "data_object__access_type", "created_at")
+        .annotate(has_grant=Exists(current))
+        .order_by("-created_at", "-pk"),
         prefix="data_object__",
     )
 
@@ -2294,10 +2315,15 @@ def share_view(request):
     """
     Display incoming and outgoing sharing information
     """
+    incoming = _get_shared_with_me_objects(request.user, request.GET.get("incoming"))
+    history = Paginator(_get_share_events(request.user), ACTIVITY_PAGE_SIZE).get_page(request.GET.get("history"))
     context = {
         "segment": "share",
-        "shared_with_me_objects": _get_shared_with_me_objects(request.user),
-        "share_events": _get_share_events(request.user),
+        "shared_with_me_objects": incoming.object_list,
+        "share_events": history.object_list,
+        "incoming_page": incoming,
+        "history_page": history,
+        "show_history": request.GET.get("tab") == "history",
     }
     return render(request, "pages/share.html", context)
 
@@ -2315,7 +2341,7 @@ def sharing_history_view(request):
     """
     Redirect old sharing history links to the unified Share page
     """
-    return redirect("share")
+    return redirect(reverse("share") + "?tab=history")
 
 
 @login_required
@@ -2325,15 +2351,19 @@ def notification_list_view(request):
     """
     notifications = with_object_labels(
         DataNotification.for_recipient(request.user)
-        .select_related("actor", "data_object", "data_object__owner")
-        .order_by("is_read", "-created_at"),
+        .order_by("is_read", "-created_at", "-pk"),
         prefix="data_object__",
     )
 
+    unread = notifications.filter(is_read=False)
+    only_unread = request.GET.get("unread") == "1"
+    page = Paginator(unread if only_unread else notifications, ACTIVITY_PAGE_SIZE).get_page(request.GET.get("page"))
     context = {
         "segment": "notifications",
-        "notifications": notifications,
-        "unread_count": notifications.filter(is_read=False).count(),
+        "notifications": page.object_list,
+        "activity_page": page,
+        "only_unread": only_unread,
+        "unread_count": page.paginator.count if only_unread else unread.count(),
     }
     return render(request, "pages/notifications.html", context)
 
@@ -2422,7 +2452,7 @@ def search_view(request):
     )
     search_performed = bool(keyword or has_advanced_conditions)
     advanced_open = has_advanced_conditions or request.GET.get("advanced") == "1"
-    keyword_terms = _split_keyword_terms(keyword)
+    matches_keyword = whole_word_matcher(keyword.split())
     common_queries = {
         "title": title,
         "identifier": identifier,
@@ -2432,20 +2462,21 @@ def search_view(request):
         "keywords": keywords_value,
         "owner": owner_name,
     }
-    common_terms = {
-        key: _split_keyword_terms(value) for key, value in common_queries.items()
+    common_filters = {
+        key: whole_word_matcher(value.split()) for key, value in common_queries.items() if value
     }
 
     results = ObjectResults(request.GET)
     shares = JSONData.shared_users.through.objects.filter(jsondata_id=OuterRef("pk"))
     data_objects = (
         JSONData.objects
+        .only("owner_id", "access_type", "uploaded_at", "data")
         .annotate(
+            uploader_name=F("owner__username"),
             has_shared_users=Exists(shares),
             shared_with_viewer=Exists(shares.filter(user_id=request.user.pk)),
         )
         .filter(Q(owner=request.user) | Q(access_type="all") | Q(shared_with_viewer=True))
-        .select_related("owner").defer("owner__email", "owner__password")
         .order_by("access_type", "-uploaded_at", "-pk")
     )
     if access == "public":
@@ -2456,7 +2487,7 @@ def search_view(request):
         data_objects = data_objects.filter(owner=request.user, access_type="c")
     elif access == "shared_with_me":
         data_objects = data_objects.filter(shared_with_viewer=True).exclude(owner=request.user).exclude(access_type="all")
-    access_only = not (keyword_terms or conditions or any(common_terms.values()))
+    access_only = not (keyword or conditions or common_filters)
     if not search_performed or search_errors:
         data_objects = data_objects.none()
     elif access_only:
@@ -2464,8 +2495,8 @@ def search_view(request):
 
     # Phase text can include nested parameters. It and advanced conditions need
     # the original object even when a short list summary is available.
-    use_listing = not (conditions or common_terms["phase"])
-    rows = (listing_records(data_objects, require_text=bool(keyword_terms)) if use_listing
+    use_listing = not (conditions or "phase" in common_filters)
+    rows = (listing_records(data_objects, require_text=bool(keyword)) if use_listing
             else data_objects.defer("collection_summary").iterator(chunk_size=1))
     for obj in rows:
         data = obj.list_fields if use_listing else metadata_view(obj.data)
@@ -2476,7 +2507,7 @@ def search_view(request):
                 and obj.shared_with_viewer
             )
 
-            if keyword_terms:
+            if keyword:
                 if specifically_shared:
                     access_text = "shared with me"
                 elif obj.owner_id == request.user.id and obj.access_type == "c":
@@ -2486,21 +2517,19 @@ def search_view(request):
                 else:
                     access_text = "shared"
                 full_text = _build_basic_search_text(obj, access_text, data=data)
-                if not matches_whole_words((full_text,), keyword_terms):
+                if not matches_keyword((full_text,)):
                     continue
 
             common_match = True
-            for field, terms in common_terms.items():
-                if not terms:
-                    continue
+            for field, matches_field in common_filters.items():
                 if field == "owner":
-                    value = obj.owner.username
+                    value = obj.uploader_name
                 elif field == "creator":
                     value = [data.get("creator"), data.get("creator_affiliation")]
                 else:
                     value = data.get(field)
                 text = _normalize_search_value(value)
-                if not matches_whole_words((text,), terms):
+                if not matches_field((text,)):
                     common_match = False
                     break
             if not common_match or (conditions and not matches_conditions(obj.data, conditions)):
@@ -4033,7 +4062,7 @@ def _build_mechanical_bc_items(data):
         )
 
     defined_vertices = {
-        vertex
+        vertex.upper()
         for item in items
         for vertex in item.get("vertices", [])
     }
@@ -4068,6 +4097,14 @@ def _build_mechanical_bc_items(data):
 
     for item in items:
         item.setdefault("is_defined", True)
+        vertices = item["vertices"]
+        if item["target_type"] == "Whole cube":
+            supported = len(vertices) == 8 and {v.upper() for v in vertices} == set(MECHANICAL_BC_VERTICES)
+        elif item["target_type"] == "Point":
+            supported = len(vertices) == 1 and vertices[0].upper() in MECHANICAL_BC_VERTICES
+        else:
+            supported = bool(_get_mechanical_target_layout(item))
+        item["projection_supported"] = supported
 
     return items
 

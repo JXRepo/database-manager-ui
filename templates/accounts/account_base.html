@@ -1,0 +1,21 @@
+{% extends "layouts/base-auth.html" %}
+
+{% block loader %}{% endblock loader %}
+
+{% block content %}
+<main class="auth-main">
+  <div class="auth-wrapper v1">
+    <div class="auth-form">
+      <div class="card mb-0">
+        <div class="card-body">
+          <a class="account-brand" href="{% url 'index' %}">
+            <span class="platform-mark" aria-hidden="true"></span>
+            <span>Materials Simulation Data Platform</span>
+          </a>
+          {% block account_content %}{% endblock account_content %}
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{% endblock content %}

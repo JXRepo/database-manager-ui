@@ -234,6 +234,26 @@ class GraphRelatedTests(TestCase):
         self.assertContains(model, "phase[1].constitutive_model.elastic_model_name")
         self.assertContains(model, "#relationship-phase-1-model-0-elastic-info")
 
+    def test_graph_chooser_keeps_one_page_of_matching_labels(self):
+        """Preserve pagination and last page recovery without storing every option"""
+        from .graph import _object_choices
+        from .research_collections import accessible_objects
+
+        rows = JSONData.objects.bulk_create([
+            JSONData(owner=self.me, data={"title": f"Quartz {i}", "identifier": f"Straße {i}"})
+            for i in range(63)
+        ])
+        JSONData.objects.create(owner=self.other, data={"title": "Quartz", "identifier": "Straße"})
+        for requested, expected in (("bad", 1), ("1", 1), ("2", 2), ("3", 3), ("0", 3), ("999", 3)):
+            with self.subTest(page=requested):
+                page, options = _object_choices(accessible_objects(self.me), "STRASSE quartz", requested, self.me)
+                self.assertEqual(page.paginator.count, 63)
+                self.assertEqual(page.number, expected)
+                self.assertEqual([o["pk"] for o in options],
+                                 [row.pk for row in rows[::-1][25 * (expected - 1):25 * expected]])
+                self.assertEqual(list(page), options)
+                self.assertIsInstance(page.paginator.object_list, range)
+
     def test_graph_chooser_searches_warm_titles_without_reading_simulation_arrays(self):
         from .graph import _object_choices
         from .research_collections import accessible_objects

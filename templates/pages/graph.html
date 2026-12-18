@@ -1,7 +1,9 @@
 {% extends "layouts/base.html" %}
 {% load static %}
 {% block title %}Graph{% endblock title %}
-{% block extrastyle %}<link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">{% endblock extrastyle %}
+{% block extrastyle %}<link rel="stylesheet" href="{% static 'assets/css/detail-relationships.css' %}">
+{% if relationship_graph.count %}<link rel="stylesheet" href="{% static 'assets/css/figure-export.css' %}">{% endif %}
+{% endblock extrastyle %}
 {% block content %}
 <main class="pc-container graph-page">
   <div class="pc-content">

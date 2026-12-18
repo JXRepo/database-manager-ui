@@ -1,0 +1,13 @@
+{% if page.has_other_pages %}
+  <nav class="d-flex align-items-center gap-3 mt-3" aria-label="{{ label }} pages">
+    {% if page.has_previous %}
+      <a class="btn btn-sm btn-outline-secondary" rel="prev"
+         href="{% if section == 'incoming' %}{% querystring incoming=page.previous_page_number tab=None %}{% elif section == 'history' %}{% querystring history=page.previous_page_number tab='history' %}{% else %}{% querystring page=page.previous_page_number %}{% endif %}">Previous</a>
+    {% endif %}
+    <span>Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} total</span>
+    {% if page.has_next %}
+      <a class="btn btn-sm btn-outline-secondary" rel="next"
+         href="{% if section == 'incoming' %}{% querystring incoming=page.next_page_number tab=None %}{% elif section == 'history' %}{% querystring history=page.next_page_number tab='history' %}{% else %}{% querystring page=page.next_page_number %}{% endif %}">Next</a>
+    {% endif %}
+  </nav>
+{% endif %}

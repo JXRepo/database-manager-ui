@@ -1,6 +1,14 @@
 <svg class="charts-box-svg" data-measure="{{ item.key }}" viewBox="0 0 380 208" role="group" aria-label="Grain number {% if box.constant %}point at {{ item.median }} grains{% else %}box plot: linearly interpolated quartiles, median and whiskers at minimum and maximum{% endif %}; {{ item.observation_count }} phase observations" xmlns="http://www.w3.org/2000/svg">
   <title>Minimum: {{ item.minimum }} · Q1: {{ box.q1 }} · Median: {{ item.median }} · Q3: {{ box.q3 }} · Maximum: {{ item.maximum }} · {{ item.observation_count }} phase{{ item.observation_count|pluralize }} from {{ item.object_count }} object{{ item.object_count|pluralize }}</title>
   {% if box.offset %}<text x="340" y="21" text-anchor="end" class="charts-axis-text">Axis offset: {{ box.offset }}</text>{% endif %}
+  {% if box.detail_x %}
+    <g role="img" aria-label="Enlarged Q1 to Q3, median at {{ item.median }} grains">
+      <title>Q1 {{ box.q1 }} · Median {{ item.median }} · Q3 {{ box.q3 }}</title>
+      <text x="166" y="46" text-anchor="end" class="charts-axis-text">Enlarged Q1 to Q3</text>
+      <rect x="180" y="33" width="150" height="17" class="charts-box-mark"/>
+      <line x1="{{ box.detail_x }}" x2="{{ box.detail_x }}" y1="33" y2="50" class="charts-box-median"/>
+    </g>
+  {% endif %}
   {% if not box.constant %}
     <line x1="{{ box.minimum_x }}" x2="{{ box.maximum_x }}" y1="96" y2="96" class="charts-box-whisker"/>
     <line x1="{{ box.minimum_x }}" x2="{{ box.minimum_x }}" y1="78" y2="114" class="charts-box-whisker"/>

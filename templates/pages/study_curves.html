@@ -1,5 +1,10 @@
 <details class="study-curves" id="study-curves" data-endpoint="{{ study_curves.url }}" data-selection="{{ study_comparison.selection_value }}" data-view="{{ study_curves.view }}"{% if study_curves.open %} open{% endif %}>
-  <summary><span>Result curves</span><span class="study-curves-summary-note">Inspect the recorded response beside its settings</span></summary>
+  <summary>
+    <span>Result curves</span>
+    <span class="study-curves-summary-note">Compare stress and strain, check units or export a figure</span>
+    <span class="study-curves-show">Show curves</span>
+    <span class="study-curves-hide">Hide curves</span>
+  </summary>
   <div class="study-curves-body">
     <form method="get" action="{{ study_curves.form_url|default:workspace_url }}" class="study-curves-form" id="study-curves-form">
       <input type="hidden" name="curve_open" value="1">

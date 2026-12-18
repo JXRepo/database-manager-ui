@@ -7,29 +7,33 @@
         <ul class="list-unstyled">
           <!-- ======= Menu collapse Icon ===== -->
           <li class="pc-h-item pc-sidebar-collapse">
-            <a href="#" class="pc-head-link ms-0" id="sidebar-hide">
+            <a href="#" class="pc-head-link ms-0" id="sidebar-hide" aria-label="Toggle sidebar" title="Toggle sidebar">
               <i data-feather="menu"></i>
             </a>
           </li>
           <li class="pc-h-item pc-sidebar-popup">
-            <a href="#" class="pc-head-link ms-0" id="mobile-collapse">
+            <a href="#" class="pc-head-link ms-0" id="mobile-collapse" aria-label="Open navigation">
               <i data-feather="menu"></i>
             </a>
           </li>
           <li class="dropdown pc-h-item">
             <a
               class="pc-head-link dropdown-toggle arrow-none m-0 trig-drp-search"
+              aria-label="Search data objects" title="Search data objects"
               data-bs-toggle="dropdown"
-              href="#"
+              href="{% url 'search' %}"
               role="button"
-              aria-haspopup="false"
               aria-expanded="false"
             >
               <i data-feather="search"></i>
             </a>
             <div class="dropdown-menu pc-h-dropdown drp-search">
-              <form class="px-3 py-2">
-                <input type="search" class="form-control border-0 shadow-none" placeholder="Search here. . ." />
+              <form class="px-3 py-2" method="get" action="{% url 'search' %}" role="search" aria-label="Quick search">
+                <label class="form-label" for="quick-keyword">Search accessible data</label>
+                <div class="d-flex gap-2">
+                  <input type="search" class="form-control" id="quick-keyword" name="keyword" placeholder="Keyword or identifier" required>
+                  <button class="btn btn-primary" type="submit">Search</button>
+                </div>
               </form>
             </div>
           </li>
@@ -48,6 +52,9 @@
           </li>
           {% endif %}
           <li class="pc-h-item">
+            {% include "includes/global_assistant.html" %}
+          </li>
+          <li class="pc-h-item">
             <a href="{% url 'getting_started' %}" class="pc-head-link" data-open-quick-start aria-label="Quick start" title="Quick start">
               <i data-feather="help-circle" aria-hidden="true"></i>
             </a>
@@ -57,9 +64,9 @@
             <a
               class="pc-head-link dropdown-toggle arrow-none me-0"
               data-bs-toggle="dropdown"
-              href="#"
+              href="{% url 'notification_list' %}"
               role="button"
-              aria-haspopup="false"
+              aria-label="Notifications{% if shared_data_count %}, {{ shared_data_count }} unread{% endif %}" title="Notifications"
               aria-expanded="false"
             >
               <i data-feather="bell"></i>
@@ -115,9 +122,9 @@
             <a
               class="pc-head-link dropdown-toggle arrow-none me-0"
               data-bs-toggle="dropdown"
-              href="#"
+              href="{% url 'account_settings' %}"
               role="button"
-              aria-haspopup="false"
+              aria-label="Account menu" title="Account menu"
               data-bs-auto-close="outside"
               aria-expanded="false"
             >
@@ -127,7 +134,7 @@
               <div class="dropdown-header d-flex align-items-center justify-content-between bg-primary">
                 <div class="d-flex my-2">
                   <div class="flex-shrink-0">
-                    <img src="{% static "assets/images/user/avatar-2.jpg" %}" alt="user-image" class="user-avtar wid-35" />
+                    <span class="account-initial" aria-hidden="true">{{ request.user.username|first|upper|default:"?" }}</span>
                   </div>
                   <div class="flex-grow-1 ms-3">
                     {% if request.user.is_authenticated %}

@@ -5,6 +5,8 @@ from django.conf import settings
 from django.db import DatabaseError
 from django.db.models import Sum
 
+from apps.dyn_api.helpers import REQUIRED_TOP_LEVEL_FIELDS
+
 from ..models import JSONData
 
 
@@ -60,6 +62,7 @@ def upload_limits(user=None):
     """
     rate = settings.PILOT_RATE_LIMITS["upload"]
     return {
+        "required_fields": REQUIRED_TOP_LEVEL_FIELDS,
         "usage": usage_label(user.pk) if getattr(user, "is_authenticated", False) else "",
         "max_files": settings.PILOT_MAX_UPLOAD_FILES,
         "file_bytes": settings.PILOT_MAX_UPLOAD_FILE_BYTES,

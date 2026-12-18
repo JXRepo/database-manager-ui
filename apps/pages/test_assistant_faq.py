@@ -74,6 +74,20 @@ class AssistantFAQTests(TestCase):
                     self.assertIsNotNone(answer.get("topic"), question)
                     self.assertTrue(answer["answer"], question)
 
+    def test_help_tracks_examples_selection_and_publication_controls(self):
+        for question, controls in (
+            ("How do I prepare a JSON template?", ("Download example JSON", "two synthetic private")),
+            ("How do I compare two data objects in Study?", ("Compare 2 to 4", "reference", "Open in Graph")),
+            ("如何比较两条数据？", ("Compare 2 to 4",)),
+            ("Where is the SVG export button?", ("Export", "85 mm", "180 mm", "Download SVG", "600 dpi")),
+            ("怎么导出论文用的图？", ("Grayscale", "Preview print figure", "Download PNG")),
+        ):
+            with self.subTest(question=question):
+                reply = self.ask(question)
+                for label in controls:
+                    self.assertIn(label, reply["answer"])
+                self.assertNotIn("no Save SVG", reply["answer"])
+
     def test_account_guidance_describes_revocation_and_identity_checks(self):
         for question, text in (
             ("How do Remember me and sign-out work?", "Sign out other devices"),

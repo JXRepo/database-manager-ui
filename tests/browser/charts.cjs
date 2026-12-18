@@ -666,6 +666,34 @@ function exactEighths(value) {
       [['public', 'Public database'], ['mine', 'My data']]);
     assert.equal(await evaluate('document.body.textContent.includes("hidden-private-marker")'), false);
     assert.equal(await evaluate('document.body.textContent.includes("shared-record")'), false);
+    const checkFigure = require('./figure-export.cjs')({evaluate, send, command});
+    const csvRows = {
+      phase: ['"Copper","Copper","4","2","13"'],
+      results: ['"Matched","7","13"', '"No match","6","13"'],
+      models: ['"Elastic","Anisotropic elasticity","Anisotropic elasticity","12","13"',
+        '"Plastic","Crystal plasticity","Crystal plasticity","12","13"'],
+      loading: ['"force","cyclic","12","force","cyclic"'],
+      temperature: ['"273","335.5","false","3","13"', '"710.5","773","true","2","13"'],
+      grain_count: ['"10","65.00","140","200.00","' + (10n ** 50n + 1n) + '","12","12","13"'],
+      texture: ['"Goss","Goss","12","13"'],
+      software: ['"Software 11","Software 11","2","13"'],
+    };
+    for (const key of ['phase', 'results', 'models', 'loading', 'temperature', 'grain_count', 'texture', 'software']) {
+      await checkFigure(key, {save: true, checkCSV(text) {
+        const rows = text.trim().split('\r\n').slice(1);
+        for (const expected of csvRows[key]) assert.ok(rows.includes(expected), key + ' exported values');
+      }, inspect: data => {
+        assert.match(data.scope, /Public/);
+        if (key === 'results') assert.match(data.labels.join(' '), /53\.8%/);
+        if (key === 'grain_count') {
+          assert.match(data.labels.join(' '), /Q1 65.*Median 140.*Q3 200/);
+          assert.match(data.caption, /enlarged/i);
+          assert.ok(data.labels.includes('Enlarged Q1 to Q3'));
+          assert.ok(data.labels.includes('1.2×10⁵⁰'));
+        }
+        if (key === 'temperature') assert.match(data.labels.join(' '), /Temperature \(K\)/);
+      }});
+    }
     await assertFixedDashboard();
     assert.deepEqual(await evaluate('[...document.querySelectorAll(".charts-metric dd")].map(value => Number(value.textContent))'), [13, 4, 1, 7]);
     assert.equal((await categorySummary('phase', 'Copper')).count, 4);
@@ -787,6 +815,10 @@ function exactEighths(value) {
     const countBase = largeCount * 8n;
     const narrowMedian = await evaluate('document.querySelector("[data-statistic=grain_count] .charts-distribution-summary span:first-child strong").textContent');
     assert.equal(exactEighths(narrowMedian), countBase + 4n);
+    await checkFigure('grain_count', {sample: 'narrow-grain', inspect: data => {
+      assert.match(data.labels.join(' '), /Axis offset: \+/);
+      assert.ok(data.labels.includes('0.2') && data.labels.includes('0.8'));
+    }});
     for (const width of [1280, 1440, 1920]) await layout('narrow-counts', width);
     const narrowRows = [
       {path: '/charts/?scope=mine&include_private=1&range=grain_count:' + largeCount + ':' + largeCount + '.5:0', count: 1},
@@ -855,6 +887,7 @@ function exactEighths(value) {
     await navigate('/charts/?scope=mine');
     assert.ok(await evaluate('document.querySelector(".charts-empty h2").textContent.includes("No data")'));
     assert.equal(await evaluate('document.querySelectorAll(".charts-bar-svg, .charts-histogram-svg, .charts-pie-svg").length'), 0);
+    assert.equal(await evaluate('document.querySelectorAll("[data-figure]").length'), 0);
     for (const width of [1280, 1440, 1920]) await layout('empty-data', width, 0);
     await command('Network.setCookie', {name: process.env.CHARTS_COOKIE_NAME, value: process.env.CHARTS_DIVERSE_SESSION,
       url: process.env.CHARTS_BASE_URL, path: '/'});
@@ -862,6 +895,12 @@ function exactEighths(value) {
     await assertFixedDashboard();
     assert.deepEqual(await evaluate('[...document.querySelectorAll(".charts-metric dd")].map(value => value.textContent.trim())'),
       ['8', '8', '8', '8']);
+    for (const key of ['phase', 'models', 'texture', 'loading', 'software', 'more-loading', 'more-models']) {
+      await checkFigure(key, {sample: 'long-' + key, inspect: data => {
+        assert.match(data.scope, /private/i);
+        assert.ok(data.key.length, 'Long labels retain a visible key');
+      }});
+    }
     assert.equal(await evaluate('document.querySelectorAll(".charts-bubble").length'), 6);
     assert.equal(await evaluate('document.querySelectorAll("[data-statistic=texture] .charts-bubble, [data-statistic=texture] .charts-more-categories .charts-bar").length'), 8);
     assert.equal(await evaluate('document.querySelectorAll("[data-statistic=models] .charts-bar").length'), 9);
@@ -942,6 +981,9 @@ function exactEighths(value) {
     await navigate(await evaluate('document.querySelector("#more-phase .charts-label-pages a").getAttribute("href")'));
     await assertPrivate();
     assert.ok(await evaluate('document.querySelector("#more-phase").open && document.querySelector("#more-phase").innerText.includes("Material 30")'));
+    await checkFigure('more-phase', {inspect: data => {
+      assert.ok(data.labels.includes('Material 30') && !data.labels.includes('Material 01'));
+    }});
     await evaluate('document.querySelector("#browse-components").focus()');
     await pressKey('ArrowRight', 'ArrowRight', 39);
     await navigate(await evaluate('document.querySelector("#find-phases .charts-label-pages a").getAttribute("href")'));
@@ -965,6 +1007,9 @@ function exactEighths(value) {
       await assertFixedDashboard();
       assert.equal((await categorySummary('phase', 'Copper')).count, 1);
       assert.equal((await categorySummary('software', 'Abaqus')).count, 1);
+      for (const key of ['phase', 'software', 'temperature', 'grain_count', 'results']) {
+        await checkFigure(key, {sample:'single-' + key, save:Boolean(process.env.PUBLICATION_ARTIFACT_DIR)});
+      }
       assert.match(await evaluate('document.querySelector("[data-statistic=temperature] .charts-distribution-summary").textContent'), /Single value\s+298 K/);
       assert.match(await evaluate('document.querySelector("[data-statistic=temperature] h2").dataset.chartTooltip'), /1 of 1 objects report a usable temperature/);
       assert.ok(await evaluate('document.querySelector("[data-statistic=temperature] h2").textContent.includes("(K)")'));

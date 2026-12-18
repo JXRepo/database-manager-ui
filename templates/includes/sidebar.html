@@ -1,11 +1,12 @@
 {% load i18n static admin_datta %}
 
-<nav class="pc-sidebar">
+<nav class="pc-sidebar" aria-label="Workspace">
   <div class="navbar-wrapper">
     <div class="m-header">
 
         <a href="{% url 'index' %}" class="b-brand text-primary" aria-label="Home">
-          <img src="{% static 'assets/images/logo-white.svg' %}" class="img-fluid" alt="logo">
+          <span class="platform-mark" aria-hidden="true"></span>
+          <span class="platform-name">Materials Data Platform</span>
         </a>
 
     </div>

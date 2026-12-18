@@ -70,6 +70,51 @@ const StudyCurves = (() => {
     return points;
   }
 
+  function singlePosition(points) {
+    return points.length > 0 && points.every(point => point.x === points[0].x && point.y === points[0].y);
+  }
+
+  // Use one factor per axis. Normalize first to avoid subtracting opposite extreme doubles.
+  function scale(limits) {
+    const magnitude = Math.max(...limits.map(Math.abs));
+    const [digits, power] = magnitude.toExponential().split('e');
+    const scientific = magnitude < .1 || magnitude >= 10000;
+    const coefficients = scientific ? limits.map(value => value / magnitude * Number(digits)) : limits;
+    const desired = (coefficients[1] - coefficients[0]) / 5;
+    const base = 10 ** Math.floor(Math.log10(desired));
+    const step = base * [1, 2, 2.5, 5, 10].find(factor => factor * base >= desired * (1 - 1e-12));
+    const first = Math.ceil(coefficients[0] / step - 1e-12);
+    const last = Math.floor(coefficients[1] / step + 1e-12);
+    const ticks = [];
+    for (let i = first; i <= last; i++) {
+      const value = Number((step * i).toPrecision(12));
+      const fraction = i === 0 ? position(0, limits, 0, 1) : position(value, coefficients, 0, 1);
+      ticks.push({label: String(value).replace('-', '−'), position: Math.max(0, Math.min(1, fraction))});
+    }
+    const exponent = power.replace('+', '').replace(/[-\d]/g, c => c === '-' ? '⁻' : '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)]);
+    return {ticks, factor: scientific ? '×10' + exponent : ''};
+  }
+
+  function unitLabel(record, axis) {
+    const unit = record[axis + '_unit'];
+    if (axis === 'x' && unit === '1') return '−';
+    return unit || 'Not supplied';
+  }
+
+  const palette = ['#155f97', '#b44b12', '#08745b', '#774891'];
+  const patterns = [[], [6, 2.5], [1, 2.2], [6, 2.2, 1, 2.2]];
+
+  function overlaps(records) {
+    const groups = [];
+    records.forEach((record, i) => {
+      const match = groups.find(([j]) => record.x.length === records[j].x.length &&
+        record.x.every((x, k) => x === records[j].x[k] && record.y[k] === records[j].y[k]));
+      if (match) match.push(i);
+      else groups.push([i]);
+    });
+    return groups.filter(group => group.length > 1);
+  }
+
   function nearestSample(series, x, y, tolerance = 12) {
     let nearest = null;
     let best = tolerance * tolerance;
@@ -96,10 +141,12 @@ const StudyCurves = (() => {
       && payload.records.length >= 2 && payload.records.every(hasCurve);
   }
 
-  return {tickText, hasCurve, bounds, position, projected, nearestSample, canOverlay};
+  return {tickText, hasCurve, bounds, position, projected, nearestSample, canOverlay,
+    singlePosition, scale, unitLabel, palette, patterns, overlaps};
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = StudyCurves;
+else if (typeof window !== 'undefined') window.StudyCurves = StudyCurves;
 
 if (typeof document !== 'undefined') (() => {
   'use strict';
@@ -118,7 +165,7 @@ if (typeof document !== 'undefined') (() => {
   const separateView = document.getElementById('study-curves-records');
   const overlayView = document.getElementById('study-curves-overlay-view');
   const clearFocus = document.getElementById('study-curves-clear-focus');
-  const palette = ['#087f8c', '#a36518', '#7653a2', '#327446'];
+  const {palette, patterns} = StudyCurves;
   const sourceLinks = new Map(Array.from(section.querySelectorAll('[data-curve-source]'), link => [Number(link.dataset.curveSource), link]));
   let payload = null;
   let loading = false;
@@ -127,13 +174,35 @@ if (typeof document !== 'undefined') (() => {
   const plots = [];
   const colors = new Map();
   let presentation = section.dataset.view || 'separate';
+  const exportButton = window.FigureExport && window.StudyFigures
+    ? FigureExport.button('study-curves', 'comparison curves', () => {
+      if (payload && !pendingChanges()) StudyFigures.exportCurves(payload, presentation === 'overlay');
+    }) : null;
+  if (exportButton) toolbar.append(exportButton);
+
+  function pendingChanges() {
+    return payload && (form.elements.curve_component.value !== payload.component
+      || form.elements.curve_strain.value !== payload.strain);
+  }
+
+  function checkSelection() {
+    if (!payload) return;
+    const changed = pendingChanges();
+    const ready = payload.records.some(StudyCurves.hasCurve);
+    if (exportButton) {
+      exportButton.hidden = !ready;
+      exportButton.disabled = changed;
+    }
+    status.textContent = changed ? 'Choose Update curves to apply the new selection.'
+      : ready ? '' : 'No complete paired curves are available for the selected component and strain.';
+  }
 
   function preservePresentation() {
     window.dispatchEvent(new CustomEvent('study:state-change', {detail: {
       curve_open: section.open ? '1' : '0',
       curve_view: presentation === 'overlay' ? 'overlay' : null,
-      curve_component: form.elements.curve_component.value,
-      curve_strain: form.elements.curve_strain.value,
+      curve_component: payload?.component || form.elements.curve_component.value,
+      curve_strain: payload?.strain || form.elements.curve_strain.value,
     }}));
   }
 
@@ -191,51 +260,58 @@ if (typeof document !== 'undefined') (() => {
     holder.append(canvas);
     parent.append(holder, hover);
     const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas unavailable');
     const limits = StudyCurves.bounds(records);
+    const marker = element('span', 'study-sample-marker');
+    marker.hidden = true;
+    holder.append(marker);
+    const xAxis = StudyCurves.scale(limits.x);
+    const yAxis = StudyCurves.scale(limits.y);
+    const keyboardIndices = new Map();
     let series = [];
-    let hovered = null;
-    let keyboardIndex = 0;
+    let area;
     let width = 0, height = 0;
+    let pending = 0;
 
     function showSample(sample) {
-      hovered = sample;
+      if (pending) cancelAnimationFrame(pending);
+      pending = 0;
+      const pk = sample ? String(sample.record.pk) : '';
+      const index = sample ? String(sample.index) : '';
+      if (canvas.dataset.sampleIndex === index && canvas.dataset.sampleRecord === pk) return;
       hover.textContent = sample ? `${sample.record.title} · Sample ${sample.index} · X: ${sample.record.x[sample.index]} ${sample.record.x_unit} · Y: ${sample.record.y[sample.index]} ${sample.record.y_unit}` : '';
-      canvas.dataset.sampleIndex = sample ? String(sample.index) : '';
-      canvas.dataset.sampleRecord = sample ? String(sample.record.pk) : '';
-      draw();
-    }
-
-    function axisTicks(values, axis, area, axisX, axisY) {
-      const occupied = [];
-      const ticks = [...new Set([0, ...values])];
-      for (const value of ticks) {
-        const label = StudyCurves.tickText(value);
-        const x = axis === 'x' ? StudyCurves.position(value, values, area.left, area.right) : axisX - 8;
-        const y = axis === 'y' ? StudyCurves.position(value, values, area.bottom, area.top) : axisY + 18;
-        const measure = context.measureText(label).width;
-        const box = axis === 'x' ? {start: x - measure / 2, end: x + measure / 2} : {start: y - 7, end: y + 7};
-        if (occupied.some(other => box.start < other.end + 5 && box.end > other.start - 5)) continue;
-        occupied.push(box);
-        context.textAlign = axis === 'x' ? 'center' : 'right';
-        context.textBaseline = axis === 'x' ? 'alphabetic' : 'middle';
-        context.fillText(label, x, y);
-        if (value !== 0) {
-          context.beginPath();
-          if (axis === 'x') { context.moveTo(x, axisY - 3); context.lineTo(x, axisY + 3); }
-          else { context.moveTo(axisX - 3, y); context.lineTo(axisX + 3, y); }
-          context.stroke();
-        }
+      canvas.dataset.sampleIndex = index;
+      canvas.dataset.sampleRecord = pk;
+      marker.hidden = !sample;
+      if (sample) {
+        marker.style.left = sample.point.x + 'px';
+        marker.style.top = sample.point.y + 'px';
+        marker.style.background = colors.get(sample.record.pk);
+        keyboardIndices.set(sample.record.pk, sample.index);
       }
     }
 
-    function axisTitle(symbol, subscript, superscript, x, y) {
+    function line(x1, y1, x2, y2, color = '#26374b') {
+      context.beginPath();
+      context.strokeStyle = color;
+      context.moveTo(x1, y1);
+      context.lineTo(x2, y2);
+      context.stroke();
+    }
+
+    function axisTitle(symbol, subscript, superscript, unit, x, y, space) {
       context.save();
       context.font = 'italic 17px Georgia, serif';
       const symbolWidth = context.measureText(symbol).width;
       context.font = '12px Georgia, serif';
       const scriptWidth = Math.max(context.measureText(subscript).width, context.measureText(superscript).width);
-      const left = x - (symbolWidth + scriptWidth + 1) / 2;
+      context.font = '13px Arial, sans-serif';
+      const label = ' (' + unit + ')';
+      const unitWidth = context.measureText(label).width;
+      const showUnit = unitWidth + symbolWidth + scriptWidth < space;
+      const left = x - (symbolWidth + scriptWidth + 1 + (showUnit ? unitWidth : 0)) / 2;
       context.textAlign = 'left'; context.textBaseline = 'alphabetic';
+      if (showUnit) context.fillText(label, left + symbolWidth + scriptWidth + 1, y);
       context.font = 'italic 17px Georgia, serif';
       context.fillText(symbol, left, y);
       context.font = '12px Georgia, serif';
@@ -245,53 +321,53 @@ if (typeof document !== 'undefined') (() => {
     }
 
     function draw() {
-      if (!width || !height) return;
+      if (!area || !canvas.isConnected || canvas.offsetWidth === 0) return;
       context.clearRect(0, 0, width, height);
-      context.font = '12px "Open Sans", sans-serif';
-      const widest = Math.max(...limits.y.map(value => context.measureText(StudyCurves.tickText(value)).width));
-      const area = {left: Math.max(62, widest + 21), right: width - 34, top: 25, bottom: height - 48};
-      if (area.right <= area.left) return;
-      const axisX = StudyCurves.position(0, limits.x, area.left, area.right);
-      const axisY = StudyCurves.position(0, limits.y, area.bottom, area.top);
-      context.fillStyle = '#000';
-      context.strokeStyle = '#000';
+      context.save();
+      context.font = '12px Arial, sans-serif';
+      context.fillStyle = '#192c43';
       context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(area.left, axisY); context.lineTo(area.right + 12, axisY);
-      context.moveTo(axisX, area.bottom); context.lineTo(axisX, area.top - 12);
-      context.stroke();
-      context.beginPath();
-      context.moveTo(area.right + 12, axisY); context.lineTo(area.right + 5, axisY - 4); context.lineTo(area.right + 5, axisY + 4);
-      context.moveTo(axisX, area.top - 12); context.lineTo(axisX - 4, area.top - 5); context.lineTo(axisX + 4, area.top - 5);
-      context.fill();
-      axisTicks(limits.x, 'x', area, axisX, axisY);
-      axisTicks(limits.y, 'y', area, axisX, axisY);
+      const {left, right, top, bottom} = area;
+      context.textAlign = 'center';
+      context.textBaseline = 'alphabetic';
+      for (const tick of xAxis.ticks) {
+        const at = left + tick.position * (right - left);
+        if (tick.position > 0 && tick.label === '0') line(at, top, at, bottom, '#bac8d5');
+        line(at, bottom, at, bottom + 4);
+        context.fillText(tick.label, at, bottom + 18);
+      }
+      context.textAlign = 'right';
+      context.textBaseline = 'middle';
+      for (const tick of yAxis.ticks) {
+        const at = bottom - tick.position * (bottom - top);
+        if (tick.position > 0 && tick.label === '0') line(left, at, right, at, '#bac8d5');
+        line(left - 4, at, left, at);
+        context.fillText(tick.label, left - 8, at);
+      }
+      line(left, top, left, bottom);
+      line(left, bottom, right, bottom);
+      if (xAxis.factor) context.fillText(xAxis.factor, right, bottom + 35);
+      context.textAlign = 'left';
+      if (yAxis.factor) context.fillText(yAxis.factor, left, top - 13);
       const subscript = payload.component === 'equivalent' ? 'eq' : payload.component;
-      axisTitle('ε', subscript, payload.strain === 'plastic' ? 'p' : '', (area.left + area.right) / 2, height - 10);
-      context.save(); context.translate(15, (area.top + area.bottom) / 2); context.rotate(-Math.PI / 2);
-      axisTitle('σ', subscript, '', 0, 0); context.restore();
-      series = records.map(record => ({record, points: StudyCurves.projected(record, limits, area)}));
-      for (const item of series) {
+      axisTitle('ε', subscript, payload.strain === 'plastic' ? 'p' : '', StudyCurves.unitLabel(records[0], 'x'),
+        (left + right) / 2, height - 11, right - left - 2 * context.measureText(xAxis.factor).width);
+      context.save(); context.translate(15, (top + bottom) / 2); context.rotate(-Math.PI / 2);
+      axisTitle('σ', subscript, '', StudyCurves.unitLabel(records[0], 'y'), 0, 0, bottom - top);
+      context.restore();
+      context.lineCap = context.lineJoin = 'round';
+      // A focused line remains visible even when two records trace exactly the same path.
+      for (const item of [...series].sort((a,b) => Number(a.record.pk === active) - Number(b.record.pk === active))) {
         context.strokeStyle = colors.get(item.record.pk);
         context.fillStyle = colors.get(item.record.pk);
-        context.globalAlpha = active === null || item.record.pk === active || records.length === 1 ? 1 : .45;
+        context.globalAlpha = active === null || item.record.pk === active || records.length === 1 ? 1 : .35;
         context.lineWidth = item.record.pk === active ? 2.8 : 2;
-        context.beginPath();
-        item.points.forEach((point, index) => index ? context.lineTo(point.x, point.y) : context.moveTo(point.x, point.y));
-        context.stroke();
-        if (item.points.length === 1) {
+        context.setLineDash(records.length > 1 ? patterns[item.index].map(value => value * 1.8) : []);
+        if (item.single) {
           context.beginPath(); context.arc(item.points[0].x, item.points[0].y, 3, 0, 2 * Math.PI); context.fill();
-        }
+        } else context.stroke(item.path);
       }
-      context.globalAlpha = 1;
-      if (hovered) {
-        const item = series.find(item => item.record.pk === hovered.record.pk);
-        const point = item?.points[hovered.index];
-        if (point) {
-          context.fillStyle = colors.get(item.record.pk);
-          context.beginPath(); context.arc(point.x, point.y, 5, 0, 2 * Math.PI); context.fill();
-        }
-      }
+      context.restore();
     }
 
     function resize() {
@@ -299,8 +375,20 @@ if (typeof document !== 'undefined') (() => {
       if (!box.width || !box.height) return;
       width = box.width; height = box.height;
       const density = Math.min(window.devicePixelRatio || 1, 3);
+      if (area && canvas.width === Math.round(width * density) && canvas.height === Math.round(height * density)) return;
       canvas.width = Math.round(width * density); canvas.height = Math.round(height * density);
       context.setTransform(density, 0, 0, density, 0, 0);
+      context.font = '12px Arial, sans-serif';
+      const widest = Math.max(...yAxis.ticks.map(tick => context.measureText(tick.label).width));
+      area = {left: Math.max(50, widest + 35), right: width - 25, top: yAxis.factor ? 27 : 15, bottom: height - 52};
+      showSample(null);
+      // Reproject only after a resize. Hover moves a marker, without rebuilding every sample.
+      series = records.map(record => {
+        const points = StudyCurves.projected(record, limits, area);
+        const path = new Path2D();
+        points.forEach((point, index) => index ? path.lineTo(point.x, point.y) : path.moveTo(point.x, point.y));
+        return {record, points, path, index: payload.records.indexOf(record), single: StudyCurves.singlePosition(points)};
+      });
       draw();
     }
 
@@ -310,7 +398,10 @@ if (typeof document !== 'undefined') (() => {
       return StudyCurves.nearestSample(priority, event.clientX - box.left, event.clientY - box.top);
     }
 
-    canvas.addEventListener('pointermove', event => showSample(hit(event)));
+    canvas.addEventListener('pointermove', event => {
+      if (pending) cancelAnimationFrame(pending);
+      pending = requestAnimationFrame(() => showSample(hit(event)));
+    });
     canvas.addEventListener('pointerleave', () => showSample(null));
     canvas.addEventListener('blur', () => showSample(null));
     canvas.addEventListener('click', event => { const sample = hit(event); if (sample) selectRecord(sample.record.pk); });
@@ -320,6 +411,7 @@ if (typeof document !== 'undefined') (() => {
       if (!item) return;
       if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) {
         event.preventDefault();
+        let keyboardIndex = keyboardIndices.get(item.record.pk) || 0;
         if (event.key === 'Home') keyboardIndex = 0;
         else if (event.key === 'End') keyboardIndex = item.points.length - 1;
         else keyboardIndex = Math.max(0, Math.min(item.points.length - 1, keyboardIndex + (event.key === 'ArrowRight' ? 1 : -1)));
@@ -328,15 +420,27 @@ if (typeof document !== 'undefined') (() => {
         event.preventDefault(); selectRecord(item.record.pk);
       }
     });
-    const plot = {draw, resize};
-    plots.push(plot);
-    if ('ResizeObserver' in window) new ResizeObserver(resize).observe(holder);
+    const observer = 'ResizeObserver' in window ? new ResizeObserver(resize) : null;
+    if (observer) observer.observe(holder);
     else window.addEventListener('resize', resize);
+    plots.push({draw, resize, dispose() {
+      observer?.disconnect();
+      window.removeEventListener('resize', resize);
+      if (pending) cancelAnimationFrame(pending);
+    }});
     resize();
   }
 
-  function render() {
+  function discardPlots() {
+    for (const plot of plots) plot.dispose();
     separateView.replaceChildren(); overlayView.replaceChildren(); plots.length = 0;
+    for (const node of [toolbar, separateView, overlayView, scaleNote, overlayNote,
+      document.getElementById('study-curves-guidance')]) node.hidden = true;
+    colors.clear();
+    payload = null;
+  }
+
+  function render() {
     payload.records.forEach((record, index) => colors.set(record.pk, palette[index]));
     for (const record of payload.records) {
       const card = element('article', 'study-curve-record');
@@ -370,19 +474,32 @@ if (typeof document !== 'undefined') (() => {
     overlayNote.hidden = false;
     if (!overlay.disabled) {
       const legend = element('div', 'study-curve-legend');
-      for (const record of payload.records) {
-        const button = element('button', '', record.title);
+      for (const [index, record] of payload.records.entries()) {
+        const button = element('button', '', String.fromCharCode(65 + index) + ' · ' + record.title);
         button.type = 'button'; button.dataset.curveHighlight = record.pk;
         button.style.setProperty('--curve-color', colors.get(record.pk));
+        const key = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        key.setAttribute('viewBox', '0 0 34 8');
+        key.setAttribute('aria-hidden', 'true');
+        const dash = document.createElementNS(key.namespaceURI, 'path');
+        dash.setAttribute('d', 'M1 4 H33');
+        dash.setAttribute('stroke-dasharray', patterns[index].map(value => value * 1.8).join(' ') || 'none');
+        key.append(dash);
+        button.prepend(key);
         button.setAttribute('aria-pressed', 'false');
         button.addEventListener('click', () => selectRecord(record.pk));
         legend.append(button);
       }
       overlayView.append(legend, element('p', 'study-curve-record-units', seriesLabel(payload.records[0])));
+      for (const group of StudyCurves.overlaps(payload.records)) {
+        const names = group.map(index => String.fromCharCode(65 + index)).join(', ');
+        overlayView.append(element('p', 'study-curve-record-note',
+          names + ' overlap at every paired sample. Select a record above to bring its curve forward.'));
+      }
       buildPlot(overlayView, payload.records, 'Overlay of selected records');
     }
     document.getElementById('study-curves-guidance').hidden = !payload.records.some(StudyCurves.hasCurve);
-    status.textContent = payload.records.some(StudyCurves.hasCurve) ? '' : 'No complete paired curves are available for the selected component and strain.';
+    checkSelection();
     section.dataset.loaded = 'true';
     const requested = presentation;
     showPresentation(requested, false);
@@ -412,7 +529,12 @@ if (typeof document !== 'undefined') (() => {
       render();
     } catch (error) {
       status.dataset.error = 'true';
-      status.textContent = error.name === 'AbortError' ? 'Loading timed out. Retry or open the source records.' : error.message;
+      if (payload) {
+        discardPlots();
+        status.textContent = 'Could not draw the curves. Retry or open the source records below.';
+      } else {
+        status.textContent = error.name === 'AbortError' ? 'Loading timed out. Retry or open the source records.' : error.message;
+      }
       retry.hidden = false;
       section.dataset.loaded = 'error';
     } finally { clearTimeout(timeout); loading = false; controller = null; }
@@ -423,6 +545,7 @@ if (typeof document !== 'undefined') (() => {
     if (section.open) load();
   });
   retry.addEventListener('click', load);
+  form.addEventListener('change', checkSelection);
   clearFocus.addEventListener('click', () => selectRecord(null));
   separate.addEventListener('click', () => showPresentation('separate'));
   overlay.addEventListener('click', () => {

@@ -1,0 +1,17 @@
+<span class="summary-grid">
+  <span class="summary-value summary-title-row">
+    <span class="main" title="{{ obj.search_display_name }}">{{ obj.search_display_name }}</span>
+    {% if not show_bulk_export %}<span class="result-owner" title="{{ obj.uploader_name }}">{{ obj.uploader_name }}</span>{% endif %}
+    <time class="time" datetime="{{ obj.uploaded_at|date:'c' }}">{{ obj.uploaded_at|date:"Y-m-d H:i T" }}</time>
+  </span>
+  {% if obj.list_display_name != obj.search_display_name %}
+    <span class="summary-identifier" title="{{ obj.list_display_name }}">Identifier: {{ obj.list_display_name }}</span>
+  {% endif %}
+</span>
+{% if obj.access_type == "all" %}
+  <span class="badge badge-public summary-access-badge"><i class="ti ti-world" aria-hidden="true"></i>Public</span>
+{% elif obj.owner_id != request.user.pk and obj.shared_with_viewer %}
+  <span class="badge badge-shared summary-access-badge"><i class="ti ti-users" aria-hidden="true"></i>Shared with me</span>
+{% else %}
+  <span class="badge badge-private summary-access-badge"><i class="ti ti-lock" aria-hidden="true"></i>Private{% if obj.has_shared_users %} · Shared{% endif %}</span>
+{% endif %}

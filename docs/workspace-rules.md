@@ -3,6 +3,7 @@
 ## Collections and temporary selections
 
 - Graph starts with an accessible object search and links to Explore relationships for saved collections. Collections opens its own list and starts each collection at the parameter map. Search and My Data can open selections. Keep the detail Graph tab and standalone workspace on the same mapping and inspector
+- Compare 2 to 4 creates a temporary selection with the first checked row in display order as its reference. Preserve the signed return path when adding to an existing selection
 - ResearchCollection stores owner, title, description and member references without changing raw JSON or object permissions; an object may belong to multiple collections, and deleting a collection never deletes its objects
 - Temporary selections retain at most 500 objects and eight session entries; saved collections hold at most 1,000 members; all selection mutations validate the entire request and reject invalid or unavailable objects without partial changes
 - Temporary selection membership is authoritative in an owner/session-bound database bucket; serialize creation and append, retain explicit creation order across PostgreSQL JSONB, and never let later Django session saves overwrite it. Adopt legacy session entries once on an explicit mutation and retain expiry markers while the underlying session is live
@@ -54,10 +55,20 @@
 - Relationship output nodes reuse the detail plot's available series, show complete sample counts and supplied units, and distinguish calculated equivalents without copying curve arrays into the graph
 - Graph keeps a large canvas open with node details on the right; bound scrolling, retain full names in the inspector, and support keyboard, ordinary GET selection and native links without JavaScript
 - Graph supports fit, zoom, background dragging, connection focus, node word/type search and incoming/outgoing navigation; keep stable field/entry node anchors, history navigation and copied links within the selected accessible object
+- Full view retains the graph, inspector and manual editor together. Preserve draft edits and selection when returning. Previous and next search matches must reveal the corresponding node
 - Graph labels incoming relationships at their card connection headers; Compact shows names and relations, Detailed adds up to three supplied field previews with explicit model units prioritized, and both views retain full inspector values without adding placeholders
 - Graph view switches update immediately and preserve the current node; carry view and node state through interactive chooser navigation, history and copied URLs, keep native GET view links working, and export the chosen complete layout with portable field previews
 - Graph model parameters retain explicitly supplied model units without inferring mappings; summarize large containers, preserve complete detail/JSON access, and keep separate loading conditions with their recorded type, mode, targets and counts without inventing steps or physical interpretation
 - Single-object Graph SVG/PNG downloads include the complete graph regardless of the current viewport or focus; collection downloads include the current graph page and view; use portable SVG text and bound PNG to 8,192 pixels per side and 16 million pixels total
+
+## Print figures
+
+* Use the current authorized data in the browser. Do not fetch other records, persist edits, upload figures or include source URLs in the SVG. Keep private scope warnings and first check which titles and values the figure contains
+* Keep SVG text editable. Use 85 and 180 mm presets, or wider pages for large graphs. Preserve readable text, printed sample order, explicit units and source distinctions. Use line patterns as well as color, support grayscale and retain a factual caption with the data scope
+* In graph print previews use editable short names by default for objects, collections, creators, references, jobs and geometry origins. Omit their previews and all node and edge tooltips in this mode. Preserve the visible scientific nodes and check for other private metadata. Keep the direct graph downloads unchanged
+* PNG files record physical size at 600 dpi where the pixel budget permits. For graphs, fall back to 450 or 300 dpi before offering only SVG. Clear the last file and label edits after closing
+* Use summary CSV only where the plotted table is available. Preserve numeric text, label mappings, interval inclusion and exact map coordinates. Guard spreadsheet text fields against formulas. Original data exports remain separate
+* Test the actual downloaded SVG and PNG, sizes, density metadata, labels, clipping, grayscale, caption and validation. Test actual CSV values against the plotted summary
 
 ## Charts
 
@@ -90,6 +101,8 @@
 - Omit repeated With data/Total card counts and explanatory footers; card-heading hover and keyboard focus retain coverage, inclusion rules and phase-observation denominators, with native titles without JavaScript
 - Phase marks show counts with percentages in hover details; loading Mode belongs below the columns, and exact cell counts replace the separate gradient scale
 - Use equal-width numeric histogram intervals with empty bins and an inclusive final maximum; constant temperatures use one frequency column and constant grain counts use one point; distinguish observations from distinct objects
+- When the interquartile range occupies less than 5% of the axis, keep the full whiskers and add a labeled linear enlargement of that range if it has positive width. Compute the median position before converting to display coordinates
+- Export each populated card from its existing scoped summary. Explicitly identify truncated and additional pages. Exclude individual identifiers, titles, arrays and record links
 - Frequent settings count distinct objects, including for repeated phases. Show at most three repeated values by descending object count then ascending numeric value. Keep original numeric text precise when constructing filters
 - Render aggregate charts as server-side SVG that remains visible without JavaScript; retain units, distinguishable ticks and exact numerical intervals in hover details, with each category's coverage and observation denominator available from its heading
 - Do not infer physical comparability, combine mixed-unit mechanical extrema, or describe metadata and array availability as a validation pass
@@ -117,11 +130,13 @@
 - Study curves preserve complete paired sample order, original indices, explicit units and unequal-tail counts; supplied equivalents remain authoritative, eligible calculated equivalents are labeled, and missing or conflicting sources remain explicit
 - Separate curve panels use their own labeled scales; optional overlay requires the same selected quantity/component and recognized equal units on both axes, uses shared scales, and never converts units, aligns samples, fits material properties or infers causality
 - Link curve focus to the record pin and settings column, preserve native selectors/source links and signed candidate/curve state, and keep uploaded JSON, object permissions and original exports unchanged
+- Use all paired samples in print, retaining record order and distinguishing calculated results and unequal tails. Identify exactly coincident curves, use distinct line styles in overlays and avoid embedding private source titles in the figure
 
 ## Parameter maps and detailed inspection
 
 - Parameter maps use explicit global temperature and discretization count, exact Decimal coordinates and separate supplied temperature units; never parse display labels, convert units, infer physical equivalence or flatten multi-phase grain counts
 - Keep maps at eight values per axis, with native cell/whole-row member filtering, exact accessible counts, explicit excluded states and empty-window guidance; retain pins across cells/pages and signed map controls across source navigation and mutations
+- Map figures use only the displayed axis pages. Preserve the selected temperature unit, categorical spacing, zero cells, excluded counts, row and column labels and exact coordinate text in the summary CSV. Keep each printed coordinate together. Rotate crowded column labels or use a keyed label when necessary
 - Prepare all accessible map summaries using the shared request budget before showing counts; warm maps read scalar caches only, and incomplete/error maps hide the member browser instead of presenting an empty selection
 - Detailed parameter inspection requires explicit inspect=1 in Compare, complete current access/membership, collection and ordered object locks, and a 16-MiB actual JSON byte precheck; temporary inspection rechecks its entire session-bound membership
 - Compare supplied model parameters and units, loading fields/steps and top-level units by recorded phase/condition/array position, preserving exact scalar types, numeric text, arbitrary field names and source paths; never align phases by names or guess parameter/unit associations

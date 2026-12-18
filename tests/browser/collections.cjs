@@ -148,6 +148,14 @@ const {join} = require('node:path');
       const capture = await command('Page.captureScreenshot', {format: 'png'});
       writeFileSync(join(artifacts, `${name}.png`), Buffer.from(capture.data, 'base64'));
     }
+    async function openBeforeNextBatch(path) {
+      // Loading fonts and styles can outlast the first poll. Hold just the next Fetch
+      // request while inspecting the actual initial document, then resume normal polling.
+      await command('Fetch.enable', {patterns: [
+        {urlPattern: process.env.COLLECTION_BASE_URL + path, resourceType: 'Fetch'},
+      ]});
+      await navigate(path);
+    }
     async function preparationState() {
       return evaluate(`(() => {
         const panel = document.querySelector('#collection-preparation');
@@ -205,7 +213,7 @@ const {join} = require('node:path');
     }
 
     await command('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false});
-    await navigate(cases.cold.automatic);
+    await openBeforeNextBatch(cases.cold.automatic);
     const initialPreparation = await preparationState();
     assert.equal(initialPreparation.total, 75);
     assert.ok(initialPreparation.ready > 0 && initialPreparation.ready <= 25);
@@ -216,6 +224,7 @@ const {join} = require('node:path');
     assert.equal(initialPreparation.editForm, false, 'Automatic preparation must not offer drafts that its reload could discard');
     assert.match(initialPreparation.count, /75/);
     await screenshot('collection-preparing');
+    await command('Fetch.disable');
     await until(`!!document.querySelector('#detail-relationships') && document.querySelector('.collection-total')?.textContent === '75 accessible data objects'`);
     assert.equal(await evaluate(`!!document.querySelector('#collection-preparation')`), false);
     assert.equal(await evaluate(`!!document.querySelector('#collection-edit-form')`), true);
@@ -224,12 +233,14 @@ const {join} = require('node:path');
     assert.ok(coldResponses.some(response => response.status === 200));
     await screenshot('collection-prepared');
 
-    await navigate(cases.cold.temporary);
+    await openBeforeNextBatch(cases.cold.temporary);
     const temporaryPreparation = await preparationState();
     assert.equal(temporaryPreparation.total, 75);
+    assert.ok(temporaryPreparation.ready > 0 && temporaryPreparation.ready <= 25);
     assert.equal(temporaryPreparation.graph, false);
     assert.equal(temporaryPreparation.saveForm, false, 'A pending selection must not offer a save draft before automatic reload');
     assert.equal(temporaryPreparation.editForm, false);
+    await command('Fetch.disable');
     await until(`!!document.querySelector('#detail-relationships') && !!document.querySelector('#collection-save-form')`);
     assert.equal(await evaluate(`!!document.querySelector('#collection-preparation')`), false);
 

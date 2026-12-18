@@ -158,22 +158,13 @@
     overflow-wrap: anywhere;
   }
 
-  .file-upload-box[aria-disabled="true"] {
-    cursor: wait;
-  }
-
-  .upload-limits {
-    font-size: 13px;
-    line-height: 1.5;
-  }
-
-  .upload-limits-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 32px;
-  }
-
 </style>
+<noscript>
+  <style>
+    #file-input.visually-hidden { position: static !important; height: auto !important; width: auto !important; clip: auto !important; }
+    #placeholder-text, .file-upload-box i { display: none; }
+  </style>
+</noscript>
 <div class="pc-container">
   <div class="pc-content">
     <div class="page-header">
@@ -193,8 +184,12 @@
     </div>
 
     <div class="card">
-      <div class="card-header">
+      <div class="card-header d-flex align-items-center justify-content-between gap-3">
         <h5>Upload JSON Files</h5>
+        <a class="upload-example" download="private-example.json" href="{% url 'download_example_json' %}"
+           title="Two synthetic private records with stress and strain curves">
+          <i class="ti ti-download" aria-hidden="true"></i> Download example JSON
+        </a>
       </div>
       <div class="card-body">
         {% include "includes/storage_alert.html" %}
@@ -207,65 +202,87 @@
             <a href="{% url 'upload_json' %}">Refresh upload status</a>
           </div>
         {% endif %}
-        <form id="uploadForm" method="post" enctype="multipart/form-data"{% if limits.background_enabled %} data-jobs-url="{% url 'upload_jobs' %}"{% endif %}
-              data-max-files="{{ limits.max_files }}" data-max-file-bytes="{{ limits.file_bytes }}"
-              data-max-request-bytes="{{ limits.request_bytes }}" data-file-limit="{{ limits.file_size }}"
-              data-request-limit="{{ limits.combined_size }}">
-          {% csrf_token %}
-          {% if not upload_pause %}
-          <p class="text-muted small mb-3">
-            Check <code>shared_with</code> in each object before uploading.
-            Use <code>c</code> for private data and optional named recipients.
-            Use <code>all</code> only to share with all signed in users.
-            <a href="{% url 'data_privacy' %}">Data and privacy</a>
-          </p>
-          {% endif %}
-
-          <fieldset {{ upload_pause|yesno:"disabled," }}>
-          <div class="mb-4">
-
-            <div class="upload-box-wrapper">
-
+        <div class="upload-workspace">
+          <form id="uploadForm" method="post" enctype="multipart/form-data"{% if limits.background_enabled %} data-jobs-url="{% url 'upload_jobs' %}"{% endif %}
+                data-max-files="{{ limits.max_files }}" data-max-file-bytes="{{ limits.file_bytes }}"
+                data-max-request-bytes="{{ limits.request_bytes }}" data-file-limit="{{ limits.file_size }}"
+                data-request-limit="{{ limits.combined_size }}">
+            {% csrf_token %}
+            <fieldset {{ upload_pause|yesno:"disabled," }}>
               <label for="file-input" class="file-upload-box">
-                <i class="ti ti-upload"></i>
-
+                <i class="ti ti-upload" aria-hidden="true"></i>
                 <span id="placeholder-text">
                   {% if not upload_pause %}
-                  Click or drag <strong class="upload-limit-emphasis">up to {{ limits.max_files }}</strong> JSON files to upload
+                    <strong>Choose files</strong> or drop up to {{ limits.max_files }} JSON files here
                   {% endif %}
                 </span>
-
-                <div id="file-info" class="selected-file-info">
-                  <span id="file-text" aria-live="polite" aria-label="Selected files and upload status"></span>
-                  <span id="remove-file">x</span>
-                </div>
-
-                <input type="file" name="file" id="file-input" accept=".json" multiple hidden>
+                <span class="file-replace">Replace files</span>
+                <input type="file" name="file" id="file-input" accept=".json" multiple class="visually-hidden"
+                       aria-label="Choose JSON files"{% if not upload_pause %} aria-describedby="upload-visibility"{% endif %}>
               </label>
+              <div id="file-info" class="selected-file-info">
+                <div class="file-actions">
+                  <strong id="file-total" role="status"></strong>
+                  <button type="button" class="btn btn-link btn-sm" id="add-files" hidden>Add files</button>
+                  <button type="button" class="btn btn-link btn-sm" id="remove-file">Clear all</button>
+                </div>
+                <div id="file-text" aria-live="polite" aria-label="Selected files and upload status"></div>
+              </div>
+              <span id="file-notice" class="text-warning-emphasis" role="status"></span>
+              {% for error in form.file.errors %}
+                <div class="text-danger mt-1">{{ error }}</div>
+              {% endfor %}
+              <p class="mt-2 mb-0" id="uploadStatus" role="status" hidden></p>
+              {% if not upload_pause %}
+                <div id="upload-visibility">
+                  <div><i class="ti ti-lock" aria-hidden="true"></i> Check <code>shared_with</code> in each object</div>
+                  <p><code>c</code> limits access to you and named recipients.
+                    <code>all</code> allows all signed in users to view it.
+                    <a class="d-inline-block" href="{% url 'data_privacy' %}">Data and privacy</a></p>
+                </div>
+              {% endif %}
+              <div class="upload-submit">
+                <button type="submit" class="btn btn-primary" id="uploadButton">
+                  <span id="uploadButtonLabel">Upload</span>
+                </button>
+                <span>Each file is checked as a whole. Missing identifiers are assigned automatically.</span>
+              </div>
+            </fieldset>
+            <details class="upload-guide">
+              <summary>JSON format and {{ limits.required_fields|length }} required fields</summary>
+              <p>Use one object or an array of objects. The example contains two synthetic private records.
+                Each download has fresh identifiers. Replace or remove them before using the file for your own data.
+                Upload it, select both in <a href="{% url 'json_data_list' %}">My Data</a> and choose <strong>Compare 2 to 4</strong> to try Study.</p>
+              <ul>
+                {% for field in limits.required_fields %}<li><code>{{ field }}</code></li>{% endfor %}
+              </ul>
+              <p>Some fields also require nested values. See the
+                <a href="https://github.com/Ronakshoghi/MiMeDat" target="_blank" rel="noopener noreferrer">MiMeDat schema</a>
+                for definitions. You can include additional fields.</p>
+            </details>
+          </form>
 
-            </div>
+          <section class="upload-limits" aria-labelledby="upload-limits-heading">
+            <h6 id="upload-limits-heading" class="mb-2">Upload limits</h6>
+            <ul class="upload-limits-list list-unstyled mb-0">
+              <li><span>Files per submission:</span> <strong>{{ limits.max_files }}</strong></li>
+              <li><span>Size per file:</span> <strong>{{ limits.file_size }}</strong></li>
+              <li><span>Total size per submission:</span> <strong>{{ limits.combined_size }}</strong></li>
+              <li><span>Objects per submission:</span> <strong>{{ limits.max_objects }}</strong></li>
+              <li><span>JSON nesting depth:</span> <strong>{{ limits.max_depth }} levels</strong></li>
+              <li><span>Account quota:</span> <strong>{{ limits.stored_size }}</strong></li>
+              <li><span>Upload attempts per user:</span> <strong>{{ limits.attempts }} / {{ limits.window }}</strong></li>
+              {% if limits.background_enabled %}
+              <li><span>Active uploads per user:</span> <strong>1</strong></li>
+              <li><span>Processing time per submission:</span> <strong>{{ limits.processing_window }}</strong></li>
+              {% endif %}
+            </ul>
+            {% if limits.usage %}<p class="upload-storage mb-1"><span id="uploadUsage">{{ limits.usage }}</span> used</p>{% endif %}
+            <p class="mb-0 mt-2">Quota counts JSON before compression. Space is not reserved. Uploads can pause when site storage runs low.</p>
+          </section>
+        </div>
 
-            {% for error in form.file.errors %}
-              <div class="text-danger mt-1">{{ error }}</div>
-            {% endfor %}
-            {% if not upload_pause %}
-            <p class="small text-muted mt-2 mb-0">
-              An identifier will be assigned automatically if missing.
-            </p>
-            {% endif %}
-
-          </div>
-
-          <div class="text-center mt-4">
-            <button type="submit" class="btn btn-primary upload-submit" id="uploadButton">
-              <span id="uploadButtonLabel">Upload</span>
-            </button>
-            <p class="small text-muted mt-2 mb-0" id="uploadStatus" role="status" aria-live="polite" hidden></p>
-          </div>
-          </fieldset>
-        </form>
-
-        <div id="upload-results" class="mt-3">
+        <div id="upload-results" class="mt-3" data-my-data-url="{% url 'json_data_list' %}">
           {% if messages %}
             {% for message in messages %}
               <div class="alert
@@ -275,28 +292,11 @@
                 {% else %}alert-info
                 {% endif %} mb-3">
                 {{ message }}
+                {% if message.tags == 'success' %}<a class="alert-link ms-2" href="{% url 'json_data_list' %}">View My Data</a>{% endif %}
               </div>
             {% endfor %}
           {% endif %}
         </div>
-
-        <section class="upload-limits border-top mt-4 pt-3 text-muted" aria-labelledby="upload-limits-heading">
-          <h6 id="upload-limits-heading" class="mb-2">Upload limits</h6>
-          <ul class="upload-limits-list list-unstyled mb-0">
-            <li><strong>Files per submission:</strong> {{ limits.max_files }}</li>
-            <li><strong>Size per file:</strong> {{ limits.file_size }}</li>
-            <li><strong>Total size per submission:</strong> {{ limits.combined_size }}</li>
-            <li><strong>Objects per submission:</strong> {{ limits.max_objects }}</li>
-            <li><strong>JSON nesting depth:</strong> {{ limits.max_depth }} levels</li>
-            <li><strong>Stored JSON per user:</strong> {{ limits.stored_size }}{% if limits.usage %} (<span id="uploadUsage">{{ limits.usage }}</span> used before compression){% endif %}</li>
-            <li><strong>Upload attempts per user:</strong> {{ limits.attempts }} / {{ limits.window }}</li>
-            {% if limits.background_enabled %}
-            <li><strong>Active uploads per user:</strong> 1</li>
-            <li><strong>Processing time per submission:</strong> {{ limits.processing_window }}</li>
-            {% endif %}
-          </ul>
-          <p class="mb-0 mt-2">Your quota does not reserve space. Site capacity can temporarily limit uploads.</p>
-        </section>
       </div>
     </div>
 

@@ -4,6 +4,8 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
 
+from .research_collections import MAX_SELECTION_OBJECTS
+
 
 DEFAULT_PAGE_SIZE = 100
 
@@ -49,5 +51,6 @@ class ObjectResults:
             "result_count": self.count,
             "default_page_size": DEFAULT_PAGE_SIZE,
             "bulk_page_size": settings.MAX_BULK_OBJECTS,
+            "graph_selection_limit": MAX_SELECTION_OBJECTS,
         })
         return render(request, template, context)

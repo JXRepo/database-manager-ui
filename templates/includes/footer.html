@@ -4,14 +4,11 @@
         <div class="col my-1">
           <p class="m-0">&copy; FAIR Data Platform</p>
         </div>
-        <div class="col-auto my-1{% if request.user.is_authenticated %} me-lg-5{% endif %}">
+        <div class="col-auto my-1">
           <ul class="list-inline footer-link mb-0">
-            <li class="list-inline-item"><span>Materials Simulation Data Management</span></li>
+            <li class="list-inline-item"><a href="{% url 'data_privacy' %}">Data and privacy</a></li>
           </ul>
         </div>
       </div>
     </div>
 </footer>
-{% if request.user.is_authenticated %}
-  {% include "includes/global_assistant.html" %}
-{% endif %}

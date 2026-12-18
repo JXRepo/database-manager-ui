@@ -88,6 +88,16 @@ class BoundaryBrowserTests(StaticLiveServerTestCase):
         zero = deepcopy(data["whole"])
         zero["mechanical_BC"][0]["applied_load"] = [{"magnitude": 0}, {"magnitude": 0}]
         data["zero"] = zero
+        unsupported = deepcopy(data["tensor"])
+        diagonal = deepcopy(data["edge"]["mechanical_BC"][0])
+        diagonal["vertex_list"] = ["V000", "V111"]
+        diagonal["applied_load"][0]["magnitude"] = -0.000002
+        unsupported["mechanical_BC"][0]["vertex_list"][-1] = "unknown"
+        unsupported["mechanical_BC"].append(diagonal)
+        data["unsupported"] = unsupported
+        many = deepcopy(data["point"])
+        many["mechanical_BC"] *= 2
+        data["many"] = many
         empty = deepcopy(data["whole"])
         empty["mechanical_BC"] = []
         data["empty"] = empty

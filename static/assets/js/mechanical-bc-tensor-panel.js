@@ -37,7 +37,9 @@ export function createTensorPanel(panel, items, units, onChange, onHighlight) {
     const isStrain = current.item.loading_type === 'strain';
     const rawUnit = units?.[isStrain ? 'Strain' : 'Stress'];
     const unit = isStrain && (rawUnit === 1 || rawUnit === '1') ? '-' : typeof rawUnit === 'string' ? rawUnit.trim() : '';
-    panel.querySelector('[data-tensor-heading]').textContent = `Whole cube · ${isStrain ? 'Strain' : 'Stress'}${unit ? ` (${unit})` : ' · unit not supplied'}${current.item.loading_mode ? ` / ${current.item.loading_mode}` : ''}`;
+    const mapped = current.item.projection_supported !== false;
+    const location = mapped ? 'Whole cube' : 'Unmapped vertices';
+    panel.querySelector('[data-tensor-heading]').textContent = `${location} · ${isStrain ? 'Strain' : 'Stress'}${unit ? ` (${unit})` : ' · unit not supplied'}${current.item.loading_mode ? ` / ${current.item.loading_mode}` : ''}`;
     loadSelect.value = String(loadIndex);
     matrix.replaceChildren();
     cells = [];
@@ -113,7 +115,9 @@ export function createTensorPanel(panel, items, units, onChange, onHighlight) {
     const unavailable = active.filter(key => !isTensorNumber(magnitude?.[key]));
     const status = panel.querySelector('[data-tensor-status]');
     status.replaceChildren();
-    if (unavailable.length) {
+    if (!mapped) {
+      status.textContent = 'The recorded vertices do not identify the eight cube corners. Only the numeric matrix is available.';
+    } else if (unavailable.length) {
       status.append('Selected but missing or invalid in this record: ');
       unavailable.forEach((key, index) => {
         if (index) status.append(', ');
@@ -124,7 +128,7 @@ export function createTensorPanel(panel, items, units, onChange, onHighlight) {
     }
     status.hidden = !status.textContent;
     onHighlight('');
-    onChange({item: current.item, itemIndex: current.index, load, filter: 'all', selected: new Set(selected), unit});
+    onChange({item: current.item, itemIndex: current.index, load, filter: 'all', selected: new Set(mapped ? selected : []), unit});
   }
   function selectCondition(index, record = 0) {
     const next = conditions.find(entry => entry.index === Number(index)) || conditions[0];
@@ -144,7 +148,10 @@ export function createTensorPanel(panel, items, units, onChange, onHighlight) {
     loadSelect.closest('label').hidden = loads.length < 2;
     render();
   }
-  conditions.forEach(({item, index}, order) => conditionSelect.add(new Option(`Whole cube ${order + 1} · ${item.loading_type}${item.loading_mode ? ` / ${item.loading_mode}` : ''}`, String(index))));
+  conditions.forEach(({item, index}, order) => {
+    const location = item.projection_supported === false ? 'Unmapped' : 'Whole cube';
+    conditionSelect.add(new Option(`${location} ${order + 1} · ${item.loading_type}${item.loading_mode ? ` / ${item.loading_mode}` : ''}`, String(index)));
+  });
   conditionSelect.disabled = conditions.length === 1;
   conditionSelect.closest('label').hidden = conditions.length === 1;
   conditionSelect.addEventListener('change', () => selectCondition(conditionSelect.value));

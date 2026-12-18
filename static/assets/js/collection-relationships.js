@@ -324,7 +324,7 @@
     edge.after(hit);
   }
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || pending) return;
+    if (event.key !== 'Escape' || pending || event.target.closest('.figure-dialog')) return;
     if (drawing) {
       event.preventDefault();
       setDrawing(false);
