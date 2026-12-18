@@ -445,25 +445,56 @@ still requires a platform account. Other users' private records never contribute
 to statistics or linked lists. Old scope=all and scope=shared bookmarks redirect
 to Public database; saved selections are retained only on the separate object list.
 
-The overview shows four simple totals: **Data objects**,
-**Material phases**, **Texture types** and **Objects with stress–strain data**.
-Phase and texture totals count distinct reported names, ignoring case, rather
-than phase observations. Stress–strain availability counts objects with matching
-components, not individual curves. All four totals describe the current
-data scope; missing names contribute no category. A one-line introduction explains
-the page's purpose beside two actions: **View data** opens the objects in
-that scope, while **Search data** opens the existing detailed Search filters for
-all accessible objects, including received private shares. It starts a new
-search rather than carrying the Charts scope into Search. **View data** appears
-only when the scope contains objects; empty scopes keep search and upload guidance.
+The overview shows **Data objects**, **Material phases**, **Texture types**
+and **Objects with matching components**.
+Phase and texture totals count distinct reported names, ignoring case. Missing
+names contribute no category. An object counts as matched once if any supported
+component appears in both stress and total strain. The scope description above
+the totals identifies whose data is included. **View data** opens the objects in
+that scope. **Search data** starts a separate search of all accessible objects,
+including received private shares. Empty scopes keep search and upload guidance.
 Card headings provide coverage counts and inclusion rules on hover or keyboard
 focus, with native titles when JavaScript is unavailable. Repeated per-card totals
 and explanatory footers are omitted from the visible dashboard.
-Eight cards are visible directly, in four pairs:
 
-- **Phase** counts objects for each phase name with a horizontal lollipop chart:
-  thin lines end in dots, with an object count beside each dot. Percentages remain
-  in hover details. The trailing `(synthetic reference)` test marker is ignored
+### Find data objects
+
+The links below the first two charts open the objects behind each count.
+**View matches** and **Review unmatched** show the two coverage groups.
+
+* Under **Components**, each object counts once per matching component.
+  **Different lengths** shows the subset where the two series have unequal
+  sample counts. An unrelated series of a different length does not affect it.
+  Equivalent pairs distinguish two supplied series from pairs requiring at
+  least one calculation. The separate output links include unpaired results.
+* Use **Phases** to open all, matched or unmatched objects reporting a phase.
+  A match belongs to the object. It cannot attribute a mechanical response
+  to one phase of a material.
+* **Setup & texture** links to complete loading combinations, reported software,
+  texture and model names. The loading links require a single boundary entry.
+* Use **Numeric ranges** for temperature, grain number and discretization
+  intervals. **Frequent values** lists up to three exact settings occurring
+  in at least two distinct objects when several values exist. Settings are
+  ranked by object count, then by ascending value. Temperature matching uses
+  kelvin. The full bounds are retained even for labels shortened with ≈.
+* Open **Data notes** to see one main reason for each missing match. The
+  separate counts under **Fields to check** can overlap. They include conflicting metadata, missing units, unreadable
+  values and unrecognized arrays. A field such as `S11` remains available for
+  inspection without assigning it a physical meaning.
+
+On a filtered list, **Narrow these results** shows conditions that reduce the
+selection and how many distinct objects meet each one. For example, open a
+frequent temperature, then choose a matching component or an output type that
+occurs in only part of that selection. Each step retains the preceding conditions. Remove an individual condition to widen the
+list or choose **Back to Charts** to see the whole scope.
+
+### Reading the eight charts
+
+- **Phase** shows a dot at the total object count for each name and a green
+  segment for the subset with matching components on the same axis. Both
+  counts appear next to each row. Hover details include the share of the
+  selected scope and the matched share within that phase. The trailing
+  `(synthetic reference)` test marker is ignored
   when grouping names: `Copper` and `Copper (synthetic reference)` share one
   category, and each object counts once even if it supplies both names. Saved
   phase filters use the same grouping. Other parenthetical qualifiers remain
@@ -493,8 +524,8 @@ Eight cards are visible directly, in four pairs:
   so short names do not leave a large blank area beside Type. Cells retain their
   exact counts; the separate gradient scale is omitted.
 - **Temperature** shows a histogram in kelvin. The heading tooltip reports objects
-  with a usable temperature out of all selected objects. Median and Min–max include the
-  K unit; Min–max displays both extrema, including `298–298 K` for a constant value.
+  with a usable temperature out of all selected objects. The summary shows
+  the median and both extrema in K or a single value when all observations agree.
   The chart uses 12px text at its maximum width of 420px, with Objects vertical
   beside the count axis and equal gaps between the two axis titles and their ticks.
 - **Grain number** shows a box plot of phase observations. Quartiles use linear
@@ -503,9 +534,8 @@ Eight cards are visible directly, in four pairs:
   Whiskers show the actual minimum and maximum, with no outlier classification.
   A constant value is shown as one point, with no whiskers or box legend.
   The heading tooltip keeps phase observations and distinct-object counts separate
-  and explains the box, median line and extrema. Min–max displays both extrema,
-  including `343–343` for a constant value. Hover details report the quartiles,
-  median, actual extrema and observation counts.
+  and explains the box, median line and extrema. The summary shows Q1 and Q3,
+  the median and both extrema, or one value for constant observations.
 - **Texture types** uses independently sized bubbles; circle area is
   proportional to object count, rather than a share of a disjoint whole.
   Counts and complete wrapped names appear beside the circles; the heading tooltip
@@ -545,6 +575,8 @@ counts and percentages. **More categories** appears only when a category chart
 has more than six labels; it expands a bounded scrolling chart of the remaining
 categories. Loading initially shows up to six types and four modes;
 **More combinations** shows observed combinations outside that initial matrix.
+Lists of more than 24 additional categories or combinations have page links.
+The first page and later pages use the full scope for counts and percentages.
 These expansions and hover details work without JavaScript. The compact coverage
 legend beside the donut retains its two counts and percentages, with a visible
 explanation that availability requires stress and total strain for the same
@@ -570,12 +602,19 @@ empty bins and an inclusive final maximum. A constant value has one frequency
 column in the temperature histogram or one point in the grain box plot.
 Temperatures convert only from explicit supported Kelvin, Celsius or
 Fahrenheit units; missing, unknown, invalid and below-zero values are excluded.
-Grain counts are phase observations; bookmarked intervals deduplicate matching records.
+Grain counts are phase observations. Bookmarked intervals deduplicate matching objects.
 Numeric summaries retain original extrema and precise interval bounds, including
 large neighboring integers and fractional medians and quartiles; labels may use
 a visible axis or interval offset for readability. Category and grain interval
 bookmarks count distinct objects; the box describes phase observations.
-Existing numeric interval bookmarks keep their exact comparisons.
+Integer ranges in the finder show the first and last eligible integers,
+both inclusive. The links and hover descriptions retain the original Decimal
+bounds. Existing numeric interval bookmarks keep their exact comparisons.
+For numeric strings, Charts reads the original scalar at the recognized
+metadata path before any binary rounding. Counts must be whole and nonnegative.
+Chart observations support up to 512 significant digits, a minimum adjusted
+exponent of −512 and a magnitude that fits a finite double. These bounds limit
+the cost of interval arithmetic for extreme input. Stored values are unchanged.
 
 Plots use server-rendered SVG with native hover details, remain visible without
 JavaScript, and need no chart-library network dependency. Statistics read shared
@@ -585,10 +624,26 @@ validation results or evidence of physical comparability. Individual response
 curves and downloads stay on the detail page; stored JSON and exports are
 unchanged.
 
-Curve availability checks inspect numeric samples directly, without converting
-each sample to Decimal. Exact Decimal calculations remain in the numeric
-distributions. See the [Charts performance comparison](docs/qa/2026-11-01-charts-performance.md)
-for local measurements and verification.
+### How Charts reads large datasets
+
+On write, Charts and Study share the scan of the supplied mechanical arrays.
+Migration `pages.0028_chart_summary` adds a nullable binary field for compressed
+descriptive labels, exact numeric metadata, lengths and availability flags.
+This summary contains no curve samples, user IDs, object titles, grants or
+object identifiers. It is derived from the original metadata and can be rebuilt.
+
+Each request applies the current scope in the database, groups equal summaries
+and weights them by the number of objects. A single pass counts categories and
+numeric frequencies. The list reads titles and identifiers only for its visible
+page. No private result cache is shared between users. New uploads, changes in
+visibility and deletions appear on the next request.
+
+The deployment runs `backfill_chart_summaries --all` after migration. For a
+bounded pass use `backfill_chart_summaries --limit 100`. The command locks
+one pending row per transaction and can resume. Until it finishes, Charts
+reads the remaining source objects individually, so existing records continue
+to count. See [measurements and verification](docs/qa/2026-12-18-charts.md)
+and the [earlier measurements](docs/qa/2026-11-01-charts-performance.md).
 
 ## Graph
 
@@ -1736,6 +1791,7 @@ repeating it reuses verified files:
 .venv/bin/python manage.py migrate
 .venv/bin/python manage.py backfill_collection_summaries --all
 .venv/bin/python manage.py backfill_graph_facets --all
+.venv/bin/python manage.py backfill_chart_summaries --all
 .venv/bin/python manage.py runserver 127.0.0.1:8001
 ```
 
@@ -1746,6 +1802,7 @@ On Windows, use:
 .\.venv\Scripts\python.exe manage.py migrate
 .\.venv\Scripts\python.exe manage.py backfill_collection_summaries --all
 .\.venv\Scripts\python.exe manage.py backfill_graph_facets --all
+.\.venv\Scripts\python.exe manage.py backfill_chart_summaries --all
 .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8001
 ```
 

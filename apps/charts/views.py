@@ -2,6 +2,7 @@
 Render a shared statistical scope and its accessible data objects
 """
 
+import json
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
@@ -12,19 +13,36 @@ from django.views.decorators.cache import never_cache
 
 from apps.pages.models import JSONData
 from .analytics import (
-    CATEGORY_TITLES, COVERAGE_TITLES, MEASURES, NOTE_DETAILS, RESULT_TITLES, category_rows,
-    distribution, format_number, in_bin, loading_matrix, number, phase_name, plastic_model_names,
-    software_name, summarize_object,
+    CATEGORY_TITLES, COVERAGE_TITLES, GAP_TITLES, MEASURES, NOTE_DETAILS, PAIR_TITLES, RESULT_TITLES,
+    distribution, in_bin, interval_label, number, phase_name, share_label, software_name,
 )
 from .plots import bar_plot, box_plot, bubble_plot, column_plot, heatmap_plot, histogram_plot, pie_plot
+from .selection import ChartSelection
 
 SCOPES = {"public": "Public database", "mine": "My data"}
 LEGACY_SCOPES = {"all", "shared"}
-MULTIPLE_FILTERS = (*CATEGORY_TITLES, "result", "note", "range", "coverage")
+MULTIPLE_FILTERS = (*CATEGORY_TITLES, "result", "note", "range", "coverage", "pair", "unequal", "gap", "loading_pair")
 FILTER_KEYS = (*MULTIPLE_FILTERS, "measure", "lo", "hi", "inclusive")
 MATERIAL_GROUPS = ("phase", "texture")
 SETUP_GROUPS = ("software", "plastic_model", "elastic_model", "loading_type", "loading_mode")
 VIEW_KEYS = ("material_group", "group", "curve", "component")
+LABEL_PAGE_SIZE = 24
+
+
+def loading_condition(value):
+    """Keep both loading labels together even if one contains punctuation"""
+    try:
+        pair = json.loads(value)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(s, str) and s.strip() for s in pair):
+        return None
+    try:
+        for label in pair:
+            label.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return tuple(s.strip() for s in pair)
 
 
 def chart_url(query, changes=None, objects=False):
@@ -57,7 +75,7 @@ def chart_url(query, changes=None, objects=False):
     return reverse("charts") + (f"?{suffix}" if suffix else "") + ("#objects" if objects else "")
 
 
-def refine_url(query, key, value, **changes):
+def refine_url(query, key, value, *, objects=False, **changes):
     """
     Add a condition without replacing the selection used to count its bar
 
@@ -69,6 +87,8 @@ def refine_url(query, key, value, **changes):
         Repeatable filter name.
     value : str
         Additional required value.
+    objects : bool
+        Open the matching object list.
     **changes : str
         View preferences such as the visible numeric measure.
 
@@ -80,7 +100,8 @@ def refine_url(query, key, value, **changes):
     selected = query.get(key, [])
     if value.casefold() not in {item.casefold() for item in selected}:
         selected = [*selected, value]
-    return chart_url(query, {"curve": None, "component": None, "show": None, **changes, key: selected})
+    return chart_url(query, {"curve": None, "component": None, "show": None, **changes, key: selected},
+                     objects=objects)
 
 
 def parse_filters(params):
@@ -105,7 +126,9 @@ def parse_filters(params):
             continue
         values = [value.strip() for value in params.getlist(key)]
         if key in MULTIPLE_FILTERS:
-            query[key] = list(dict.fromkeys(value for value in values if value or key in {"range", "coverage"}))
+            query[key] = list(dict.fromkeys(values))
+            if key in CATEGORY_TITLES and "" in values:
+                errors.append(f"Choose a nonempty {CATEGORY_TITLES[key].lower()} label.")
         else:
             query[key] = values[0]
         if key not in MULTIPLE_FILTERS and len(values) > 1:
@@ -124,6 +147,12 @@ def parse_filters(params):
         errors.append("Choose an available result type.")
     if any(value not in NOTE_DETAILS for value in query.get("note", [])):
         errors.append("Choose an available data note.")
+    if any(value not in PAIR_TITLES for key in ("pair", "unequal") for value in query.get(key, [])):
+        errors.append("Choose a supported stress and total strain component.")
+    if any(value not in GAP_TITLES for value in query.get("gap", [])):
+        errors.append("Choose an available reason for a missing match.")
+    if any(loading_condition(value) is None for value in query.get("loading_pair", [])):
+        errors.append("Choose a complete loading type and mode.")
     if query.get("measure") and query["measure"] not in MEASURES:
         errors.append("Choose temperature, grain number or discretization count.")
     if query.get("group") and query["group"] not in CATEGORY_TITLES:
@@ -146,7 +175,7 @@ def parse_filters(params):
             errors.append("Choose a valid numeric interval from a distribution.")
             continue
         measure, low, high, inclusive = parts
-        low, high = number(low), number(high)
+        low, high = number(low, boundary=True), number(high, boundary=True)
         if (measure not in MEASURES or low is None or high is None
                 or low < 0 or high < low or inclusive not in {"0", "1"}):
             errors.append("Choose a valid numeric interval from a distribution.")
@@ -157,46 +186,41 @@ def parse_filters(params):
     return query, list(dict.fromkeys(errors)), intervals
 
 
-def matches_filters(record, query, intervals):
-    """
-    Require every active condition to match the same accessible record
-
-    Parameters
-    ----------
-    record : dict
-        Compact object summary.
-    query : dict
-        Validated filters.
-    intervals : list of tuple
-        Required numeric measures and bounds.
-
-    Returns
-    -------
-    bool
-        Whether the object belongs to the selected statistical scope.
-    """
+def compile_filters(query, intervals):
+    """Normalize each bookmarked condition once before checking the live scope"""
+    categories = {}
     for key in CATEGORY_TITLES:
-        selected = set()
-        for value in query.get(key, []):
-            if key == "software":
-                value = software_name(value)
-            elif key == "phase":
-                value = phase_name(value)
-            selected.add(value.casefold())
-        if not selected.issubset({value.casefold() for value in record["categories"][key]}):
+        if not query.get(key):
+            continue
+        normalize = {"software": software_name, "phase": phase_name}.get(key, str)
+        categories[key] = {normalize(value).casefold() for value in query[key]}
+    fields = {"result": "results", "note": "notes", "pair": "curve_components", "unequal": "unequal_pairs"}
+    flags = [(field, set(query[key])) for key, field in fields.items() if query.get(key)]
+    gaps = query.get("gap", ())
+    loading = {tuple(label.casefold() for label in loading_condition(value))
+               for value in query.get("loading_pair", ())}
+    coverage = [key == "matching" for key in query.get("coverage", ())]
+
+    def matches(record):
+        for key, labels in categories.items():
+            if not labels.issubset({value.casefold() for value in record["categories"][key]}):
+                return False
+        for field, selected in flags:
+            if not selected.issubset(record[field]):
+                return False
+        if gaps and any(reason != record["gap"] for reason in gaps):
             return False
-    if not set(query.get("result", [])).issubset(record["results"]):
-        return False
-    if not set(query.get("note", [])).issubset(record["notes"]):
-        return False
-    matching = bool(record["curve_components"])
-    for selected in query.get("coverage", []):
-        if matching != (selected == "matching"):
+        if loading and not loading.issubset({(kind.casefold(), mode.casefold())
+                                             for kind, mode in record["loading_pairs"]}):
             return False
-    for _index, measure, low, high, inclusive in intervals:
-        if not any(in_bin(value, low, high, inclusive) for value in record["numeric"][measure]):
+        if coverage and any(bool(record["curve_components"]) != value for value in coverage):
             return False
-    return True
+        for _index, measure, low, high, inclusive in intervals:
+            if not any(in_bin(value, low, high, inclusive) for value in record["numeric"][measure]):
+                return False
+        return True
+
+    return matches
 
 
 @never_cache
@@ -242,27 +266,168 @@ def index(request):
             objects = objects.filter(access_type="all")
     else:
         objects = objects.filter(access_type="all")
-    records = []
-    base_count = objects.count() if scope_valid else 0
-    if scope_valid and not errors:
-        for obj in objects.only("pk", "data", "access_type").order_by("-uploaded_at", "-pk").iterator(chunk_size=1):
-            record = summarize_object(obj)
-            if matches_filters(record, query, intervals):
-                records.append(record)
-            del obj
-    total = len(records)
+    show_objects = query.get("show") == "objects"
+    conditions = any(query.get(key) for key in MULTIPLE_FILTERS)
+    list_only = show_objects and not any(key in request.GET for key in (*FILTER_KEYS, *VIEW_KEYS))
+    selection = ChartSelection(
+        objects.none() if errors else objects,
+        compile_filters(query, intervals) if conditions and not errors else None,
+        list_only=list_only,
+    )
+    base_count = objects.count() if errors and scope_valid else selection.base_count
+    total = selection.total
+    retained_query = dict(query)
+    single_keys = {"scope", "include_private", *VIEW_KEYS, *FILTER_KEYS} - set(MULTIPLE_FILTERS)
+    for key in single_keys:
+        values = request.GET.getlist(key)
+        if len(values) > 1:
+            retained_query[key] = [value.strip() for value in values]
+    active_filters = []
+    titles = {**CATEGORY_TITLES, "result": "Results", "note": "Data note", "coverage": "Coverage",
+              "pair": "Matched component", "unequal": "Different lengths", "gap": "No match",
+              "loading_pair": "Loading type and mode"}
+    for key, title in titles.items():
+        for index, selected in enumerate(query.get(key, [])):
+            value = selected
+            if key == "result":
+                value = RESULT_TITLES.get(value, value)
+            if key == "note":
+                value = NOTE_DETAILS.get(value, (value, ""))[0]
+            if key == "coverage":
+                value = COVERAGE_TITLES.get(value, value)
+            if key in {"pair", "unequal"}:
+                value = PAIR_TITLES.get(value, value)
+            if key == "gap":
+                value = GAP_TITLES.get(value, value)
+            if key == "loading_pair" and (pair := loading_condition(value)):
+                value = " / ".join(pair)
+            remaining = query[key][:index] + query[key][index + 1:]
+            active_filters.append({"label": f"{title}: {value}", "url": chart_url(retained_query, {key: remaining})})
+    for index, measure, low, high, inclusive in intervals:
+        title, unit, _observation = MEASURES[measure]
+        value = interval_label(measure, low, high, inclusive)
+        exact = str(low) if low == high and inclusive else f"{low} to {'<' if not inclusive else ''}{high}"
+        active_filters.append({"label": f"{title}: {value} {unit}".strip(),
+                               "description": f"{title}: {exact} {unit}".strip(),
+                               "url": chart_url(retained_query, {"range": query["range"][:index] + query["range"][index + 1:]})})
+    for index, value in enumerate(query.get("range", [])):
+        if index not in {interval[0] for interval in intervals}:
+            active_filters.append({"label": f"Interval: {value}",
+                                   "url": chart_url(retained_query, {"range": query["range"][:index] + query["range"][index + 1:]})})
+    page = selection.page(query.get("page"))
+    clear_params = {"scope": scope if scope in SCOPES else "public"}
+    if include_private:
+        clear_params["include_private"] = "1"
+    for key, choices in (("material_group", MATERIAL_GROUPS), ("group", SETUP_GROUPS), ("measure", MEASURES)):
+        if query.get(key) in choices:
+            clear_params[key] = query[key]
+    clear_url = chart_url(clear_params)
+    context = {
+        "segment": "charts", "scope": scope, "scope_label": SCOPES.get(scope, "Public database"),
+        "include_private": include_private, "scope_valid": scope_valid,
+        "scope_options": SCOPES.items(), "base_count": base_count, "total_objects": total,
+        "active_filters": active_filters, "filter_errors": errors, "clear_url": clear_url,
+        "objects_page": page,
+        "records_url": chart_url(retained_query, objects=True),
+        "overview_url": chart_url(retained_query, {key: None for key in (*FILTER_KEYS, *VIEW_KEYS, "show")}),
+        "previous_url": chart_url(query, {"page": page.previous_page_number()}, objects=True) if page.has_previous() else "",
+        "next_url": chart_url(query, {"page": page.next_page_number()}, objects=True) if page.has_next() else "",
+    }
+    if not list_only:
+        context.update(statistics_context(selection.stats, query, group, material_group, request.GET))
+        if show_objects and active_filters and total > 1:
+            context["refinements"] = refinements(context)
+            context["open_refinements"] = any(row["page"] and row["page"]["active"]
+                                              for row in context["refinements"])
+    template = "charts/records.html" if show_objects else "charts/index.html"
+    return render(request, template, context)
+
+
+def refinements(context):
+    """Offer only conditions that narrow the current result set, with distinct object counts"""
+    groups = []
+    total = context["total_objects"]
+
+    def add(key, title, rows, page=None):
+        options = []
+        for row in rows:
+            count = row.get("object_count", row["count"])
+            if 0 < count < total:
+                options.append({"label": row.get("visible_label", row["label"]), "count": count,
+                                "url": row.get("records_url") or row["url"]})
+        if options or (page and (page["previous"] or page["next"])):
+            groups.append({"key": key, "title": title, "options": options, "page": page})
+
+    add("pair", "Matching component", context["pair_rows"])
+    add("coverage", "Coverage", context["coverage_rows"])
+    add("outputs", "Individual outputs", context["output_rows"])
+    add("equivalent", "Equivalent pairs", context["equivalent_rows"])
+    add("unequal", "Different lengths", [{"label": row["label"], "count": row["unequal"],
+                                         "url": row["unequal_url"]} for row in context["pair_rows"]])
+    add("gap", "Why objects have no match", context["gap_rows"])
+    for category in (context["phase_category"], *context["setup_groups"]):
+        page = category["finder"]
+        add(category["key"], category["title"], page["rows"], page)
+    page = context["loading_matrix"]["finder"]
+    add("loading", "Loading type and mode", page["rows"], page)
+    for item in context["distributions"]:
+        unit = f' ({item["unit"]})' if item["unit"] else ""
+        options = [*item["frequent"], *item["bins"]]
+        if item["key"] != "temperature":
+            # A discrete bin that contains just one integer can repeat an exact setting.
+            options = {row["visible_label"]: row for row in reversed(options)}
+            options = sorted(options.values(), key=lambda row: number(row["low"], boundary=True))
+        add(item["key"], item["title"] + unit, options)
+    add("note", "Data notes", context["note_rows"])
+    return groups
+
+
+def label_page(rows, key, query, params, *, expanded=False):
+    """Keep long lists out of the initial page while preserving complete category counts"""
+    panel = ("more-" if expanded else "find-") + key
+    active = params.get("panel") == panel
+    page = Paginator(rows, LABEL_PAGE_SIZE).get_page(params.get("part") if active else 1)
+
+    def link(number):
+        return chart_url(query, {"panel": panel, "part": number}) + "#" + panel
+
+    return {
+        "id": panel, "rows": page.object_list, "total": len(rows), "active": active,
+        "start": page.start_index(), "end": page.end_index(),
+        "previous": link(page.previous_page_number()) if page.has_previous() else "",
+        "next": link(page.next_page_number()) if page.has_next() else "",
+    }
+
+
+def expanded_plot(category, rows, query, params):
+    """Wrap labels only for the slice that the user can see"""
+    if not rows:
+        return
+    more = label_page(rows, category["key"], query, params, expanded=True)
+    category["more"] = more
+    category["more_plot"] = bar_plot(more["rows"], limit=LABEL_PAGE_SIZE, wrap_labels=True)
+
+
+def statistics_context(stats, query, group, material_group, params):
+    """Build the charts from groups of runs with identical statistical facts"""
+    total = stats.total
     coverage_rows = []
     for key, label in COVERAGE_TITLES.items():
-        count = sum(bool(record["curve_components"]) == (key == "matching") for record in records)
+        matched = stats.results["matching_response"]
+        count = matched if key == "matching" else total - matched
         coverage_rows.append({"key": key, "label": label, "count": count,
-                              "color": "#2874c6" if key == "matching" else "#d9e3ee",
+                              "percent_label": share_label(count, total),
+                              "color": "#14766d" if key == "matching" else "#d9e3ee",
                               "percent": round(count * 100 / total, 1) if total else 0,
+                              "records_url": refine_url(query, "coverage", key, objects=True),
                               "url": refine_url(query, "coverage", key)})
     categories = {}
     for key in CATEGORY_TITLES:
-        category = category_rows(records, key)
-        for row in category["rows"]:
+        category = stats.categories[key].rows(key, total)
+        category["finder"] = label_page(category["rows"], key, query, params)
+        for row in category["finder"]["rows"]:
             row["url"] = refine_url(query, key, row["label"])
+            row["records_url"] = refine_url(query, key, row["label"], objects=True)
         categories[key] = category
     model_rows = []
     visible_models = []
@@ -278,29 +443,26 @@ def index(request):
         additional_models.extend(family_rows[3:])
     model_category = {
         "key": "models", "title": "Constitutive models", "rows": model_rows,
-        "available": sum(bool(record["categories"]["elastic_model"]
-                              or plastic_model_names(record["categories"]["plastic_model"]))
-                         for record in records),
+        "available": stats.with_models,
     }
-    if additional_models:
-        model_category["more_plot"] = bar_plot(additional_models, limit=len(additional_models), wrap_labels=True)
-    loading = loading_matrix(records)
+    expanded_plot(model_category, additional_models, query, params)
+    loading = stats.loading_matrix()
+    loading.update(key="loading", title="Loading types & modes",
+                   finder=label_page(loading["pairs"], "loading", query, params))
     for category in (categories["phase"], categories["texture"], categories["software"]):
-        remaining = category["rows"][6:]
-        if remaining:
-            category["more_plot"] = bar_plot(remaining, limit=len(remaining), wrap_labels=True)
+        expanded_plot(category, category["rows"][6:], query, params)
     loading_plot = heatmap_plot(loading)
     shown_pairs = {(cell["type"].casefold(), cell["mode"].casefold()) for cell in loading_plot["cells"]}
     remaining = [{**row, "label": f'{row["type"]} / {row["mode"]}'} for row in loading["pairs"]
                  if (row["type"].casefold(), row["mode"].casefold()) not in shown_pairs]
-    if remaining:
-        loading.update(key="loading", title="Loading types & modes", more_plot=bar_plot(remaining, limit=len(remaining)))
+    expanded_plot(loading, remaining, query, params)
     distributions = []
     for measure in MEASURES:
-        item = distribution(records, measure)
-        for bucket in item["bins"]:
+        item = distribution(stats, measure)
+        for bucket in [*item["bins"], *item["frequent"]]:
             bounds = ":".join([measure, bucket["low"], bucket["high"], "1" if bucket["inclusive"] else "0"])
             bucket["url"] = refine_url(query, "range", bounds, measure=measure)
+            bucket["records_url"] = refine_url(query, "range", bounds, objects=True)
         item["plot"] = histogram_plot(item)
         if measure == "grain_count" and item.get("box"):
             box = item["box"]
@@ -312,51 +474,40 @@ def index(request):
     for key, title in RESULT_TITLES.items():
         if key == "paired":
             continue
-        count = sum(key in record["results"] for record in records)
+        count = stats.results[key]
         result_rows.append({"key": key, "title": title, "label": title, "count": count,
                             "percent": round(count * 100 / total, 1) if total else 0,
+                            "records_url": refine_url(query, "result", key, objects=True),
                             "url": refine_url(query, "result", key)})
     note_rows = []
     for key, (title, description) in NOTE_DETAILS.items():
-        count = sum(key in record["notes"] for record in records)
+        count = stats.notes[key]
         if count:
-            note_rows.append({"key": key, "title": title, "description": description, "count": count,
+            note_rows.append({"key": key, "title": title, "label": title, "description": description, "count": count,
+                              "records_url": refine_url(query, "note", key, objects=True),
                               "url": refine_url(query, "note", key)})
-    retained_query = dict(query)
-    single_keys = {"scope", "include_private", *VIEW_KEYS, *FILTER_KEYS} - set(MULTIPLE_FILTERS)
-    for key in single_keys:
-        values = request.GET.getlist(key)
-        if len(values) > 1:
-            retained_query[key] = [value.strip() for value in values]
-    active_filters = []
-    for key, title in {**CATEGORY_TITLES, "result": "Results", "note": "Data note", "coverage": "Coverage"}.items():
-        for index, selected in enumerate(query.get(key, [])):
-            value = selected
-            if key == "result":
-                value = RESULT_TITLES.get(value, value)
-            if key == "note":
-                value = NOTE_DETAILS.get(value, (value, ""))[0]
-            if key == "coverage":
-                value = COVERAGE_TITLES.get(value, value)
-            remaining = query[key][:index] + query[key][index + 1:]
-            active_filters.append({"label": f"{title}: {value}", "url": chart_url(retained_query, {key: remaining})})
-    for index, measure, low, high, inclusive in intervals:
-        title, unit, _observation = MEASURES[measure]
-        value = format_number(low, 18) if low == high else f"{format_number(low, 18)} – {'< ' if not inclusive else ''}{format_number(high, 18)}"
-        active_filters.append({"label": f"{title}: {value} {unit}".strip(),
-                               "url": chart_url(retained_query, {"range": query["range"][:index] + query["range"][index + 1:]})})
-    for index, value in enumerate(query.get("range", [])):
-        if index not in {interval[0] for interval in intervals}:
-            active_filters.append({"label": f"Interval: {value}",
-                                   "url": chart_url(retained_query, {"range": query["range"][:index] + query["range"][index + 1:]})})
-    page = Paginator(records, 10).get_page(query.get("page"))
-    clear_params = {"scope": scope if scope in SCOPES else "public"}
-    if include_private:
-        clear_params["include_private"] = "1"
-    for key, choices in (("material_group", MATERIAL_GROUPS), ("group", SETUP_GROUPS), ("measure", MEASURES)):
-        if query.get(key) in choices:
-            clear_params[key] = query[key]
-    clear_url = chart_url(clear_params)
+    for row in categories["phase"]["finder"]["rows"]:
+        phase = {"phase": [row["label"]]}
+        row["all_url"] = row["records_url"]
+        row["matched_url"] = chart_url(query, {**phase, "coverage": ["matching"]}, objects=True)
+        row["unmatched_url"] = chart_url(query, {**phase, "coverage": ["without_matching"]}, objects=True)
+    for row in loading["finder"]["rows"]:
+        pair = json.dumps([row["type"], row["mode"]], ensure_ascii=False, separators=(",", ":"))
+        row["label"] = f'{row["type"]} / {row["mode"]}'
+        row["url"] = refine_url(query, "loading_pair", pair, objects=True)
+    pair_rows = []
+    for key, label in PAIR_TITLES.items():
+        count = stats.components[key]
+        unequal = stats.unequal[key]
+        pair_rows.append({"key": key, "label": label, "count": count, "unequal": unequal,
+                          "unequal_url": refine_url(query, "unequal", key, objects=True),
+                          "url": refine_url(query, "pair", key, objects=True)})
+    gap_rows = []
+    for key, label in GAP_TITLES.items():
+        count = stats.gaps[key]
+        if count:
+            gap_rows.append({"key": key, "label": label, "count": count,
+                             "url": refine_url(query, "gap", key, objects=True)})
     selected_category = categories.get(group, categories["software"])
     material_category = categories.get(material_group, categories["phase"])
     measure = query.get("measure") or "temperature"
@@ -365,30 +516,34 @@ def index(request):
                           (("material_group", MATERIAL_GROUPS), ("group", SETUP_GROUPS), ("measure", MEASURES))
                           if query.get(key) in choices]}
     output_rows = [row for row in result_rows if row["key"] in {"stress", "total_strain", "plastic_strain"}]
-    context = {
-        "segment": "charts", "scope": scope, "scope_label": SCOPES.get(scope, "Public database"),
-        "include_private": include_private, "scope_valid": scope_valid,
-        "scope_options": SCOPES.items(), "base_count": base_count, "total_objects": total,
+    setup_groups = [categories[key] for key in ("software", "texture", "elastic_model", "plastic_model")]
+    finder_tab = "components"
+    if categories["phase"]["finder"]["active"]:
+        finder_tab = "phases"
+    elif any(category["finder"]["active"] for category in (*setup_groups, loading)):
+        finder_tab = "setup"
+    return {
         "phase_count": len(categories["phase"]["rows"]),
         "texture_count": len(categories["texture"]["rows"]),
         "software_count": len(categories["software"]["rows"]),
-        "matching_count": sum("matching_response" in record["results"] for record in records),
-        "plastic_count": sum("plastic_strain" in record["results"] for record in records),
+        "matching_count": coverage_rows[0]["count"],
+        "plastic_count": stats.results["plastic_strain"],
         "matching_url": refine_url(query, "result", "matching_response"),
         "plastic_url": refine_url(query, "result", "plastic_strain"),
         "categories": categories, "distributions": distributions,
         "coverage_rows": coverage_rows, "coverage_plot": pie_plot(coverage_rows, inner_radius=64),
         "coverage_percent": coverage_rows[0]["percent"],
+        "coverage_label": coverage_rows[0]["percent_label"],
         "active_measure": query.get("measure", "temperature"), "result_rows": result_rows,
         "output_rows": output_rows, "output_plot": bar_plot(output_rows),
         "extra_output_rows": [row for row in result_rows if row["key"] in {"supplied_equivalent", "calculated_equivalent"}],
-        "note_rows": note_rows, "noted_objects": sum(bool(record["notes"]) for record in records),
-        "active_filters": active_filters, "filter_errors": errors, "clear_url": clear_url,
-        "objects_page": page,
-        "records_url": chart_url(retained_query, objects=True),
-        "overview_url": chart_url(retained_query, {key: None for key in (*FILTER_KEYS, *VIEW_KEYS, "show")}),
-        "previous_url": chart_url(query, {"page": page.previous_page_number()}, objects=True) if page.has_previous() else "",
-        "next_url": chart_url(query, {"page": page.next_page_number()}, objects=True) if page.has_next() else "",
+        "pair_rows": pair_rows, "gap_rows": gap_rows,
+        "has_unequal_pairs": any(row["unequal"] for row in pair_rows),
+        "setup_groups": setup_groups, "finder_tab": finder_tab,
+        "equivalent_count": pair_rows[-1]["count"],
+        "equivalent_rows": [dict(row, url=row["records_url"]) for row in result_rows
+                            if row["key"] in ("supplied_pair", "derived_pair")],
+        "note_rows": note_rows, "noted_objects": stats.noted,
         "material_options": [(key, CATEGORY_TITLES[key]) for key in MATERIAL_GROUPS],
         "material_group": material_group, "material_category": material_category,
         "material_plot": bar_plot(material_category["rows"]),
@@ -404,5 +559,3 @@ def index(request):
         "primary_distributions": distributions[:2],
         "control_params": controls,
     }
-    template = "charts/records.html" if query.get("show") == "objects" else "charts/index.html"
-    return render(request, template, context)

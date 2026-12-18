@@ -50,7 +50,14 @@ def axis_scale(values, counts=False):
         ticks = []
         for index in range(int((end - start) / step) + 1):
             value = start + index * step
-            ticks.append({"label": format_number(value - offset, 10), "position": float((value - start) / (end - start))})
+            label = format_number(value - offset, 10)
+            if counts and value >= 10000:
+                # Only the axis is abbreviated. Marks and their labels keep exact counts.
+                for divisor, suffix in ((10**9, "B"), (10**6, "M"), (1000, "k")):
+                    if value >= divisor:
+                        label = format_number(value / divisor, 6) + suffix
+                        break
+            ticks.append({"label": label, "position": float((value - start) / (end - start))})
     return {"minimum": start, "maximum": end, "ticks": ticks, "offset": offset_label,
             "precision": context.prec}
 
@@ -133,8 +140,14 @@ def bar_plot(rows, limit=6, wrap_labels=False):
     """
     shown = rows[:limit]
     scale = axis_scale([row["count"] for row in shown], counts=True)
-    label_width = 200 if wrap_labels else 122
+    phase = bool(shown and "matched" in shown[0])
+    digits = max((len(str(row["count"])) for row in shown), default=1)
+    count_space = max(62, 16 * digits + 28) if phase else max(34, 8 * digits + 12)
+    # Reserve room for the visible numerator and denominator, even with many runs.
+    label_width = max(118, 234 - count_space) if wrap_labels else 122
     bar_x = label_width + 12
+    plot_width = 418 if wrap_labels else 340
+    span = plot_width - bar_x - count_space
     top = 14
     bars = []
     for row in shown:
@@ -143,17 +156,22 @@ def bar_plot(rows, limit=6, wrap_labels=False):
         label_height = len(lines) * 16 if wrap_labels else 22
         row_height = max(32, label_height)
         y = top + (row_height - 22) / 2
-        width = float(Decimal(row["count"]) / scale["maximum"]) * 172
+        width = float(Decimal(row["count"]) / scale["maximum"]) * span
+        matched_width = float(Decimal(row.get("matched", 0)) / scale["maximum"]) * span
         bars.append({**row, "width": round(width, 2), "y": y,
+                     "matched_width": round(matched_width, 2),
                      "label_y": y + 15, "value_x": round(bar_x + width + 7, 2),
                      "label_lines": lines, "label_top": top + (row_height - label_height) / 2,
                      "label_height": label_height, "row_top": top, "row_height": row_height})
         top += row_height + 10
     baseline = top + 12 if bars else 68
+    ticks = scale["ticks"]
+    if len(ticks) > 2 and span / (len(ticks) - 1) < max(len(t["label"]) for t in ticks) * 7 + 7:
+        ticks = [ticks[0], ticks[len(ticks) // 2], ticks[-1]]
     return {"rows": bars, "all_rows": rows, "height": baseline + 43, "baseline": baseline,
-            "wrap_labels": wrap_labels, "width": bar_x + 206, "bar_x": bar_x,
-            "label_width": label_width, "axis_title_x": bar_x + 86,
-            "ticks": [{**tick, "x": round(bar_x + tick["position"] * 172, 2)} for tick in scale["ticks"]]}
+            "wrap_labels": wrap_labels, "width": plot_width, "bar_x": bar_x,
+            "label_width": label_width, "axis_title_x": bar_x + span / 2,
+            "ticks": [{**tick, "x": round(bar_x + tick["position"] * span, 2)} for tick in ticks]}
 
 
 def histogram_plot(distribution):
@@ -272,7 +290,6 @@ def bubble_plot(rows, limit=6):
     """
     shown = rows[:limit]
     maximum = max((row["count"] for row in shown), default=1)
-    colors = ("#347bb5", "#31877c", "#7968aa", "#b87d35", "#4b899c", "#a85f7f")
     circles = []
     y = 56
     row_height = 0
@@ -285,9 +302,10 @@ def bubble_plot(rows, limit=6):
         label_height = len(lines) * 16
         row_height = max(row_height, label_height)
         row_length = min(3, len(shown) - (index // 3) * 3)
+        inside = radius >= max(15, 5 * len(str(row["count"])) + 3)
         circles.append({**row, "x": 180 + ((index % 3) - (row_length - 1) / 2) * 118, "y": y, "radius": radius,
-                        "color": colors[index % len(colors)], "count_y": y + 4 if radius >= 15 else y + 25,
-                        "inside": radius >= 15, "label_y": y + 46,
+                        "color": "#2b6da4", "count_y": y + 4 if inside else y + min(42, radius + 16),
+                        "inside": inside, "label_y": y + 46,
                         "label_lines": lines, "label_height": label_height,
                         "label_x": 126 + ((index % 3) - (row_length - 1) / 2) * 118})
     return {"rows": circles, "maximum": maximum, "height": y + 46 + row_height + 12}
@@ -352,7 +370,8 @@ def heatmap_plot(matrix, limit=6):
     types, modes = matrix["types"][:limit], matrix["modes"][:min(limit, 4)]
     counts = {(row["type"].casefold(), row["mode"].casefold()): row for row in matrix["pairs"]}
     maximum = max((row["count"] for row in matrix["pairs"]), default=1)
-    width, height = 252 / max(len(modes), 1), 168 / max(len(types), 1)
+    grid_height = min(168, max(64, len(types) * 40))
+    width, height = 252 / max(len(modes), 1), grid_height / max(len(types), 1)
     cells = []
     for y_index, type_row in enumerate(types):
         for x_index, mode_row in enumerate(modes):
@@ -360,16 +379,17 @@ def heatmap_plot(matrix, limit=6):
             count = row.get("count", 0)
             strength = count / maximum
             color = "#f1f5f8" if not count else "#{:02x}{:02x}{:02x}".format(
-                round(226 - strength * 185), round(237 - strength * 113), round(246 - strength * 79))
+                round(226 - strength * 204), round(237 - strength * 149), round(246 - strength * 117))
             cells.append({**row, "type": type_row["label"], "mode": mode_row["label"], "count": count,
-                          "percent": row.get("percent", 0),
-                          "x": round(116 + x_index * width, 2), "y": round(48 + y_index * height, 2),
+                          "percent": row.get("percent", 0), "percent_label": row.get("percent_label", "0.0"),
+                          "x": round(116 + x_index * width, 2), "y": round(16 + y_index * height, 2),
                           "width": round(width - 3, 2), "height": round(height - 3, 2), "color": color,
                           "center_x": round(116 + (x_index + .5) * width - 1.5, 2),
-                          "center_y": round(48 + (y_index + .5) * height - 1.5, 2), "dark": strength > .55})
+                          "center_y": round(16 + (y_index + .5) * height - 1.5, 2), "dark": strength >= .7})
     return {
         "cells": cells, "maximum": maximum,
-        "types": [{"label": row["label"], "y": round(38 + (index + .5) * height - 1.5, 2)}
+        "height": grid_height + 76, "grid_height": grid_height - 3, "mode_y": grid_height + 24,
+        "types": [{"label": row["label"], "y": round(6 + (index + .5) * height - 1.5, 2)}
                   for index, row in enumerate(types)],
         "modes": [{"label": row["label"], "x": round(116 + index * width, 2), "width": round(width - 3, 2)}
                   for index, row in enumerate(modes)],

@@ -1,0 +1,139 @@
+<section class="charts-discovery" id="find-objects" aria-labelledby="find-heading">
+  <div class="charts-discovery-heading">
+    <h2 id="find-heading">Find data objects</h2>
+    <div class="charts-coverage-actions">
+      {% for row in coverage_rows %}{% if row.count %}
+        <a href="{{ row.records_url }}" data-open-coverage="{{ row.key }}">{% if row.key == 'matching' %}View matches{% else %}Review unmatched{% endif %} ({{ row.count }})</a>
+      {% endif %}{% endfor %}
+    </div>
+  </div>
+  <fieldset class="charts-browse">
+    <legend class="visually-hidden">Choose how to find data objects</legend>
+    <input class="visually-hidden" type="radio" name="browse" id="browse-components" aria-controls="find-components"{% if finder_tab == 'components' %} checked{% endif %}>
+    <label for="browse-components">Components</label>
+    <input class="visually-hidden" type="radio" name="browse" id="browse-phases" aria-controls="find-phases"{% if finder_tab == 'phases' %} checked{% endif %}>
+    <label for="browse-phases">Phases</label>
+    <input class="visually-hidden" type="radio" name="browse" id="browse-setup" aria-controls="find-setup"{% if finder_tab == 'setup' %} checked{% endif %}>
+    <label for="browse-setup">Setup &amp; texture</label>
+    <input class="visually-hidden" type="radio" name="browse" id="browse-ranges" aria-controls="find-ranges">
+    <label for="browse-ranges">Numeric ranges</label>
+    <input class="visually-hidden" type="radio" name="browse" id="browse-notes" aria-controls="find-notes">
+    <label for="browse-notes">Data notes</label>
+
+    <div class="charts-browse-pane" id="find-components">
+      {% if matching_count %}
+        <table class="charts-finder-table charts-component-table">
+          <caption class="visually-hidden">Objects with a matching stress and total strain component. Select a count to view those objects.</caption>
+          <thead><tr><th scope="col">Component</th>{% for row in pair_rows %}<th scope="col">{{ row.label }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            <tr><th scope="row">Matched objects</th>
+              {% for row in pair_rows %}<td>{% if row.count %}<a href="{{ row.url }}" data-pair="{{ row.key }}" aria-label="View {{ row.count }} matched object{{ row.count|pluralize }} for {{ row.label }}">{{ row.count }}</a>{% else %}0{% endif %}</td>{% endfor %}
+            </tr>
+            {% if has_unequal_pairs %}<tr><th scope="row">Different lengths</th>
+              {% for row in pair_rows %}<td>{% if row.unequal %}<a href="{{ row.unequal_url }}" aria-label="View {{ row.unequal }} object{{ row.unequal|pluralize }} with different lengths for {{ row.label }}">{{ row.unequal }}</a>{% else %}0{% endif %}</td>{% endfor %}
+            </tr>{% endif %}
+          </tbody>
+        </table>
+        <div class="charts-finder-help">
+          <span>Each object can match several components.{% if has_unequal_pairs %} Different lengths are included in the matches.{% endif %}</span>
+          {% if equivalent_count %}<span>Equivalent pairs</span>{% for row in equivalent_rows %}{% if row.count %}
+            <a href="{{ row.url }}" title="{{ row.title }}">{% if row.key == 'supplied_pair' %}Both supplied{% else %}Calculation needed{% endif %} ({{ row.count }})</a>
+          {% endif %}{% endfor %}{% endif %}
+        </div>
+      {% else %}
+        <p>No common stress and total strain component was found. See Data notes for the reasons.</p>
+      {% endif %}
+      <div class="charts-finder-help charts-outputs">
+        <span>Individual outputs</span>
+        {% for row in output_rows %}{% if row.count %}<a href="{{ row.records_url }}">{{ row.title }} ({{ row.count }})</a>{% else %}<span>{{ row.title }} (0)</span>{% endif %}{% endfor %}
+      </div>
+    </div>
+
+    <div class="charts-browse-pane" id="find-phases">
+      {% if phase_category.rows %}
+        <p id="{{ phase_category.finder.id }}">Each object counts once per phase name. A match refers to the whole object.</p>
+        <table class="charts-finder-table charts-phase-table">
+          <caption class="visually-hidden">View objects by phase name and matching stress and total strain components</caption>
+          <thead><tr><th scope="col">Phase</th><th scope="col">All objects</th><th scope="col">Matched</th><th scope="col">No match</th></tr></thead>
+          <tbody>{% for row in phase_category.finder.rows %}
+            <tr><th scope="row">{{ row.label }}</th>
+              <td><a href="{{ row.all_url }}" aria-label="View all {{ row.count }} for {{ row.label }}">{{ row.count }}</a></td>
+              <td>{% if row.matched %}<a href="{{ row.matched_url }}" aria-label="View {{ row.matched }} matched for {{ row.label }}">{{ row.matched }}</a>{% else %}0{% endif %}</td>
+              <td>{% if row.unmatched %}<a href="{{ row.unmatched_url }}" aria-label="View {{ row.unmatched }} unmatched for {{ row.label }}">{{ row.unmatched }}</a>{% else %}0{% endif %}</td>
+            </tr>
+          {% endfor %}</tbody>
+        </table>
+        {% include "charts/label_pagination.html" with page=phase_category.finder title="Phase" %}
+      {% else %}<p>No phase names in this scope.</p>{% endif %}
+    </div>
+
+    <div class="charts-browse-pane" id="find-setup">
+      <div class="charts-finder-columns">
+        <div>
+          <h3 id="{{ loading_matrix.finder.id }}">Loading type and mode</h3>
+          <p>Both labels come from the same boundary condition.</p>
+          {% for row in loading_matrix.finder.rows %}
+            <div class="charts-finder-row"><span>{{ row.type }} / {{ row.mode }}</span><a href="{{ row.url }}" aria-label="View {{ row.count }} for {{ row.type }} / {{ row.mode }}">View {{ row.count }}</a></div>
+          {% empty %}<p>No complete loading combinations.</p>{% endfor %}
+          {% include "charts/label_pagination.html" with page=loading_matrix.finder title="Loading" %}
+        </div>
+        <div>
+          {% for category in setup_groups %}{% if category.rows %}
+            <h3 id="{{ category.finder.id }}">{{ category.title }}</h3>
+            {% for row in category.finder.rows %}
+              <div class="charts-finder-row"><span>{{ row.label }}</span><a href="{{ row.records_url }}" aria-label="View {{ row.count }} for {{ category.title }} {{ row.label }}">View {{ row.count }}</a></div>
+            {% endfor %}
+            {% include "charts/label_pagination.html" with page=category.finder title=category.title %}
+          {% endif %}{% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="charts-browse-pane" id="find-ranges">
+      <p>Each link opens distinct objects. An object with several phases can appear in more than one grain range.</p>
+      <div class="charts-finder-columns charts-finder-ranges">
+        {% for item in distributions %}
+          <div>
+            <h3>{{ item.title }}{% if item.unit %} ({{ item.unit }}){% endif %}</h3>
+            {% if item.frequent %}
+              <div class="charts-frequent">
+                <span>Frequent values</span>
+                {% for value in item.frequent %}
+                  <a href="{{ value.records_url }}" title="{{ value.label }} {{ item.unit }}" aria-label="View {{ value.object_count }} objects at {{ value.label }} {{ item.unit }} for {{ item.title }}">{{ value.visible_label }} ({{ value.object_count }})</a>
+                {% endfor %}
+              </div>
+            {% endif %}
+            {% for row in item.bins %}
+              <div class="charts-finder-row">
+                <span title="{{ row.label }}">{{ row.visible_label }}{% if item.key == 'grain_count' %} · {{ row.count }} phase{{ row.count|pluralize }}{% endif %}</span>
+                {% if row.object_count %}<a href="{{ row.records_url }}" aria-label="View {{ row.object_count }} object{{ row.object_count|pluralize }} for {{ item.title }} {{ row.label }} {{ item.unit }}">View {{ row.object_count }}</a>{% else %}<span>0</span>{% endif %}
+              </div>
+            {% empty %}<p>No usable values.</p>{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="charts-browse-pane" id="find-notes">
+      <div class="charts-finder-columns">
+        <div>
+          <h3>Why objects have no match{% if gap_rows %} ({{ coverage_rows.1.count }} object{{ coverage_rows.1.count|pluralize }}){% endif %}</h3>
+          {% if gap_rows %}<p>One main reason per unmatched object.</p>{% endif %}
+          {% for row in gap_rows %}
+            <div class="charts-finder-row"><span>{{ row.label }}</span><a href="{{ row.url }}" aria-label="View {{ row.count }} unmatched for {{ row.label }}">View {{ row.count }}</a></div>
+          {% empty %}<p>All objects have a matching component.</p>{% endfor %}
+        </div>
+        <div>
+          <h3>Fields to check{% if noted_objects %} ({{ noted_objects }} object{{ noted_objects|pluralize }}){% endif %}</h3>
+          {% if note_rows %}<p>An object can have several notes, even when it has a match.</p>{% endif %}
+          {% for row in note_rows %}
+            <div class="charts-finder-row">
+              <details><summary>{{ row.title }}</summary><p>{{ row.description }}</p></details>
+              <a href="{{ row.records_url }}" aria-label="View {{ row.count }} with the note {{ row.title }}">View {{ row.count }}</a>
+            </div>
+          {% empty %}<p>No data notes in this scope.</p>{% endfor %}
+        </div>
+      </div>
+    </div>
+  </fieldset>
+</section>

@@ -8,7 +8,8 @@
   </foreignObject>
   {% for tick in histogram.ticks %}<line x1="74" x2="396" y1="{{ tick.y }}" y2="{{ tick.y }}" class="charts-grid-line"/>{% endfor %}
   {% for bin in histogram.columns %}
-    <g class="charts-bin" role="img" tabindex="0" data-object-count="{{ bin.object_count }}" data-observation-count="{{ bin.count }}" aria-label="{{ bin.label }}{% if item.unit %} {{ item.unit }}{% endif %}: {{ bin.count }} {{ item.observation_unit }} from {{ bin.object_count }} object{{ bin.object_count|pluralize }}."><title>{{ bin.label }}{% if item.unit %} {{ item.unit }}{% endif %}: {{ bin.count }} {{ item.observation_unit }} from {{ bin.object_count }} object{{ bin.object_count|pluralize }}</title>
+    <g class="charts-bin" role="img" tabindex="0" data-object-count="{{ bin.object_count }}" data-observation-count="{{ bin.count }}" aria-label="{{ bin.label }}{% if item.unit %} {{ item.unit }}{% endif %}: {% if item.key == 'grain_count' %}{{ bin.count }} phase{{ bin.count|pluralize }} from {% endif %}{{ bin.object_count }} object{{ bin.object_count|pluralize }}.">
+      <title>{{ bin.label }}{% if item.unit %} {{ item.unit }}{% endif %}: {% if item.key == 'grain_count' %}{{ bin.count }} phase{{ bin.count|pluralize }} from {% endif %}{{ bin.object_count }} object{{ bin.object_count|pluralize }}</title>
       <rect x="{{ bin.x }}" y="{{ bin.y }}" width="{{ bin.width }}" height="{{ bin.plot_height }}" rx="3" class="charts-bin-mark"/>
       <text x="{{ bin.center }}" y="{{ bin.count_y }}" text-anchor="middle" class="charts-bin-count">{{ bin.count }}</text>
     </g>

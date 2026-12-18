@@ -3,11 +3,15 @@ Summarize accessible simulations without retaining their raw curves
 """
 
 import math
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, localcontext
+from heapq import nsmallest
+from itertools import accumulate
 
 from apps.dyn_api.metadata_compat import field_name, field_value, metadata_view, unwrap_single_value
 from apps.pages.advanced_search import _temperature_in_kelvin
+from apps.pages.study_map import MAX_NUMERIC_CHARACTERS
 
 CATEGORY_TITLES = {
     "phase": "Phase", "software": "Software", "plastic_model": "Plastic model",
@@ -25,12 +29,15 @@ RESULT_TITLES = {
     "calculated_equivalent": "Calculated equivalent results",
     "paired": "Stress and total strain",
     "matching_response": "Matching stress–strain components",
+    "supplied_pair": "Both equivalent series supplied",
+    "derived_pair": "At least one equivalent series requires calculation",
 }
 COVERAGE_TITLES = {
     "matching": "With matching stress–strain components",
     "without_matching": "Without matching stress–strain components",
 }
 NOTE_DETAILS = {
+    "unrecognized_series": ("Unrecognized arrays", "A mechanical results group contains arrays outside the supported component names. Check the original fields before interpreting them."),
     "unequal_lengths": ("Different curve lengths", "The available series contain different numbers of points. Check the selected series on the detail page before comparing results."),
     "result_units": ("Result units not supplied", "At least one available stress or strain group has no usable unit declaration. Its arrays are still available on the detail page."),
     "temperature_excluded": ("Temperature not charted", "Temperature is missing, nonnumeric, below absolute zero, or has an unknown or missing unit. Other metadata remains available."),
@@ -39,6 +46,21 @@ NOTE_DETAILS = {
     "grain_conflicts": ("Conflicting grain counts", "A phase supplies different values under alternative grain-count names. That phase is excluded from the grain distribution; its other metadata remains available."),
 }
 COMPONENTS = ("11", "22", "33", "12", "13", "23")
+PAIR_TITLES = {**{key: key for key in COMPONENTS}, "equivalent": "Equivalent"}
+GAP_TITLES = {
+    "different": "Different components",
+    "stress": "Only stress recognized",
+    "strain": "Only total strain recognized",
+    "unmapped": "Unrecognized arrays",
+    "bad": "Unreadable series",
+    "conflict": "Conflicting metadata",
+    "empty": "No stress or total strain series",
+}
+SERIES_GROUPS = (
+    ("stress", "stress", "equivalent_stress", "Stress"),
+    ("total_strain", "strain", "equivalent_strain", "Strain"),
+    ("plastic_strain", "plastic_strain", "equivalent_plastic_strain", "Strain"),
+)
 
 
 def text_values(value):
@@ -148,7 +170,7 @@ def plastic_model_names(labels):
     return [label for label in labels if label.casefold() != "no plasticity in this elastic reference"]
 
 
-def number(value, integer=False):
+def number(value, integer=False, *, boundary=False):
     """
     Read a finite scalar while excluding booleans and invalid counts
 
@@ -158,6 +180,8 @@ def number(value, integer=False):
         Numeric metadata or a numeric string.
     integer : bool, optional
         Require a nonnegative integer count.
+    boundary : bool, optional
+        A subdivision into at most eight intervals can add one decimal place.
 
     Returns
     -------
@@ -168,7 +192,15 @@ def number(value, integer=False):
         return None
     try:
         result = Decimal(str(value).strip())
-        if not result.is_finite() or not math.isfinite(float(result)):
+        if not result.is_finite():
+            return None
+        if result.is_zero():
+            return Decimal(0)
+        # Bound the precision needed for arithmetic on widely separated observations.
+        # A nonzero Decimal can round to zero when converted to a binary float.
+        if not math.isfinite(float(result)) or result.adjusted() < -MAX_NUMERIC_CHARACTERS - int(boundary):
+            return None
+        if not boundary and len(result.as_tuple().digits) > MAX_NUMERIC_CHARACTERS:
             return None
         if integer and (result < 0 or result != result.to_integral_value()):
             return None
@@ -202,6 +234,48 @@ def format_number(value, precision=6):
         return format(value.normalize(), f".{precision}g")
 
 
+def share_label(count, total):
+    """Reserve zero and full coverage for genuinely empty and complete groups"""
+    if 0 < count < total:
+        if count * 1000 < total:
+            return "<0.1"
+        if (total - count) * 1000 < total:
+            return ">99.9"
+    return f"{count * 100 / total:.1f}" if total else "0.0"
+
+
+def compact_values(values, *, temperatures):
+    """Shorten repeating temperatures without merging nearby labels or rounding counts"""
+    unique = set(values)
+    exact = {value: format_number(value, len(value.as_tuple().digits)) for value in unique}
+    if not temperatures:
+        return exact
+    precision = 9
+    while len({Decimal(format_number(value, precision).replace(",", "")) for value in unique}) < len(unique):
+        precision += 3
+    labels = {}
+    for value in unique:
+        shorter = format_number(value, precision)
+        labels[value] = exact[value] if value == value.to_integral_value() or exact[value] == shorter else f"≈{shorter}"
+    return labels
+
+
+def interval_label(measure, low, high, inclusive, *, labels=None):
+    """Show the integers in a count interval without changing its mathematical bounds"""
+    if measure != "temperature":
+        first = math.ceil(low)
+        last = math.floor(high) if inclusive else math.ceil(high) - 1
+        if first <= last:
+            start = format_number(Decimal(first), len(str(first)))
+            end = format_number(Decimal(last), len(str(last)))
+            return start if first == last else f"{start}–{end}"
+    if labels is None:
+        labels = compact_values((low, high), temperatures=measure == "temperature")
+    if low == high and inclusive:
+        return labels[low]
+    return labels[low] + (" to " if inclusive else " to <") + labels[high]
+
+
 def curve_summary(data):
     """
     Describe available mechanical series using the detail page's field rules
@@ -225,12 +299,7 @@ def curve_summary(data):
     components = {}
     units = data.get("units")
     units = units if isinstance(units, dict) else {}
-    definitions = (
-        ("stress", "stress", "equivalent_stress", "Stress"),
-        ("total_strain", "strain", "equivalent_strain", "Strain"),
-        ("plastic_strain", "plastic_strain", "equivalent_plastic_strain", "Strain"),
-    )
-    for group_name, prefix, equivalent, unit_name in definitions:
+    for group_name, prefix, equivalent, unit_name in SERIES_GROUPS:
         group = data.get(group_name)
         if not isinstance(group, dict):
             continue
@@ -277,7 +346,53 @@ def curve_summary(data):
     return available, lengths, notes, paired_components
 
 
-def summarize_object(obj):
+def _series_lengths(data, components):
+    """Compare only like components, using the shortest input for a calculated series"""
+    lengths = {}
+    unrecognized = set()
+    for name, prefix, equivalent, _unit in SERIES_GROUPS:
+        group = data.get(name)
+        if not isinstance(group, dict):
+            continue
+        keys = {f"{prefix}_{part}" for part in COMPONENTS}
+        if any(isinstance(value, list) and value for key, value in group.items()
+               if key not in keys and key != equivalent):
+            unrecognized.add(name)
+        if name == "plastic_strain":
+            continue
+        lengths[name] = {part: len(group[f"{prefix}_{part}"]) for part in components if part != "equivalent"}
+        if "equivalent" in components:
+            lengths[name]["equivalent"] = (len(group[equivalent]) if equivalent in group
+                                           else min(len(group[key]) for key in keys))
+    unequal = sorted(part for part in components if lengths["stress"][part] != lengths["total_strain"][part])
+    return unequal, unrecognized
+
+
+def _gap_reason(data, results, notes, unrecognized):
+    """Assign one explanation to each object without a common supported component"""
+    if "matching_response" in results:
+        return ""
+    if "conflicting_metadata" in notes:
+        return "conflict"
+    if "paired" in results:
+        return "different"
+    if "stress" in results:
+        return "stress"
+    if "total_strain" in results:
+        return "strain"
+    if unrecognized.intersection({"stress", "total_strain"}):
+        return "unmapped"
+    if "invalid_curves" in notes:
+        # A note about plastic strain alone does not explain a missing total strain pair.
+        for name, prefix, equivalent, _unit in SERIES_GROUPS[:2]:
+            group = data.get(name)
+            keys = [equivalent, *(f"{prefix}_{part}" for part in COMPONENTS)]
+            if isinstance(group, dict) and any(group.get(key) not in (None, []) for key in keys):
+                return "bad"
+    return "empty"
+
+
+def summarize_data(data, conflicts=(), curves=None, *, original=None):
     """
     Build a compact statistical record through the shared compatibility view
 
@@ -286,29 +401,37 @@ def summarize_object(obj):
 
     Parameters
     ----------
-    obj : JSONData
-        Accessible stored record.
+    data : dict
+        Shared metadata view without changes to the source object.
+    conflicts : sequence
+        Conflicting field paths from the compatibility view.
+    curves : tuple or None
+        Reuse the sample checks made for the study workspace on writes.
+    original : dict or None
+        Read scalar numeric text before the compatibility view converts it to float.
 
     Returns
     -------
     dict
-        Identity, labels, loading pairs, numeric observations and result availability.
+        Labels, loading pairs, numeric observations and result availability.
     """
-    conflicts = []
-    data = metadata_view(obj.data, conflicts)
-    title = " / ".join(text_values(data.get("title"))) or "Untitled object"
-    identifier = data.get("identifier")
-    identifier = identifier if isinstance(identifier, str) else ""
     if conflicts:
         data = {}
-        identifier = ""
+        curves = None
+        original = None
+    source = data if original is None else original
     categories = {key: [] for key in CATEGORY_TITLES}
     software_labels = text_values(data.get("software"))
     categories["software"] = [software_name(label) for label in software_labels]
     numeric = {key: [] for key in MEASURES}
     grain_conflicts = False
     phases = dictionaries(data.get("phase"))
-    for phase in phases:
+    supplied = field_value(source, "phase")
+    supplied = supplied if isinstance(supplied, list) else [supplied]
+    original_phases = dictionaries([unwrap_single_value(item) for item in supplied])
+    if len(original_phases) != len(phases):
+        original_phases = phases
+    for phase, original_phase in zip(phases, original_phases):
         phase_labels = []
         for key in ("phase_name", "phase_identifier", "material", "name", "title"):
             phase_labels = text_values(field_value(phase, key))
@@ -322,6 +445,9 @@ def summarize_object(obj):
         orientation = phase.get("orientation")
         if isinstance(orientation, dict):
             categories["texture"].extend(text_values(orientation.get("texture_type")))
+            raw_orientation = unwrap_single_value(field_value(original_phase, "orientation"))
+            if isinstance(raw_orientation, dict):
+                orientation = raw_orientation
             counts = {number(unwrap_single_value(value), integer=True)
                       for key, value in orientation.items() if field_name(key) in {"graincount", "grainnumber"}}
             if len(counts) > 1:
@@ -346,72 +472,197 @@ def summarize_object(obj):
     categories = {key: text_values(values) for key, values in categories.items()}
     units = data.get("units")
     units = units if isinstance(units, dict) else {}
-    temperature = _temperature_in_kelvin(data.get("global_temperature"), units.get("Temperature"))
+    temperature = _temperature_in_kelvin(field_value(source, "global_temperature"), units.get("Temperature"))
     temperature = number(temperature)
     if temperature is not None:
         numeric["temperature"].append(temperature)
-    cells = number(data.get("discretization_count"), integer=True)
+    cells = number(field_value(source, "discretization_count"), integer=True)
     if cells is not None:
         numeric["discretization_count"].append(cells)
-    available, lengths, notes, paired_components = curve_summary(data)
+    available, lengths, notes, paired_components = curves or curve_summary(data)
+    # Keep chart-specific distinctions out of the shared Study projection.
+    available, notes = available.copy(), notes.copy()
+    unequal, unrecognized = _series_lengths(data, paired_components)
+    if unrecognized:
+        notes.add("unrecognized_series")
+    if "equivalent" in paired_components:
+        supplied = "equivalent_stress" in data["stress"] and "equivalent_strain" in data["total_strain"]
+        available.add("supplied_pair" if supplied else "derived_pair")
     if conflicts:
         notes = {"conflicting_metadata"}
     elif temperature is None:
         notes.add("temperature_excluded")
     if grain_conflicts:
         notes.add("grain_conflicts")
-    points = "No numeric series"
-    if lengths:
-        points = f"{min(lengths):,} points" if len(lengths) == 1 else f"{min(lengths):,}–{max(lengths):,} points"
-    result_label = ("Stress + strain" if "matching_response" in available else
-                    "Both groups supplied" if "paired" in available else
-                    "Results supplied" if available else "No mechanical results")
     return {
-        "id": obj.pk, "title": title, "identifier": identifier or f"Object {obj.pk}",
         "categories": categories, "loading_pairs": list(loading_pairs.values()),
         "numeric": numeric, "results": available, "notes": notes,
         "curve_components": paired_components,
+        "unequal_pairs": unequal, "gap": _gap_reason(data, available, notes, unrecognized),
+        "ambiguous_identity": any(field_name(path) == "identifier" for pair in conflicts for path in pair),
+        "lengths": [min(lengths), max(lengths)] if lengths else [],
         "phase_label": " / ".join(phase_labels) or "Not supplied",
         "software_label": " / ".join(software_labels) or "Not supplied",
-        "result_label": result_label, "points": points,
-        "access": "Public" if obj.access_type == "all" else "Private",
     }
 
 
-def category_rows(records, field):
-    """
-    Count a normalized label once per accessible object
+def describe_object(summary, pk, labels, access_type):
+    """Attach current record identity and permissions only to the requested list page"""
+    data = metadata_view(labels)
+    title = " / ".join(text_values(data.get("title"))) or "Untitled object"
+    identifier = data.get("identifier")
+    if summary["ambiguous_identity"] or not isinstance(identifier, str):
+        identifier = ""
+    available = summary["results"]
+    points = "No numeric series"
+    if summary["lengths"]:
+        low, high = summary["lengths"]
+        points = f"{low:,} points" if low == high else f"{low:,}–{high:,} points"
+    result_label = GAP_TITLES.get(summary["gap"], "Stress + total strain")
+    if summary["gap"] == "empty" and not {"invalid_curves", "unrecognized_series"}.intersection(summary["notes"]):
+        result_label = "Plastic strain only" if "plastic_strain" in available else "No mechanical results"
+    if summary["gap"] == "unmapped":
+        points = "Inspect original fields"
+    return {
+        **summary, "id": pk, "title": title, "identifier": identifier or f"Object {pk}",
+        "pair_labels": [title for key, title in PAIR_TITLES.items() if key in summary["curve_components"]],
+        "unequal_labels": [title for key, title in PAIR_TITLES.items() if key in summary["unequal_pairs"]],
+        "result_label": result_label, "points": points,
+        "access": "Public" if access_type == "all" else "Private",
+    }
 
-    Parameters
-    ----------
-    records : list of dict
-        Summaries in the active statistical scope.
-    field : str
-        Supported category key.
 
-    Returns
-    -------
-    dict
-        All category counts and their distinct-object denominator.
-    """
-    counts = Counter()
-    labels = {}
-    present = 0
-    for record in records:
-        values = record["categories"][field]
-        if field == "plastic_model":
-            values = plastic_model_names(values)
-        present += bool(values)
+def summarize_object(obj):
+    """Read an unindexed object through the same metadata rules used on write"""
+    conflicts = []
+    data = metadata_view(obj.data, conflicts)
+    return describe_object(summarize_data(data, conflicts, original=obj.data), obj.pk, data, obj.access_type)
+
+
+class CategoryCounts:
+    """Count each distinct label on a single axis, keeping its newest spelling"""
+
+    def __init__(self):
+        self.labels = {}
+        self.counts = Counter()
+        self.matched = Counter()
+        self.present = 0
+
+    def add(self, labels, weight, *, matched=False):
+        if labels:
+            self.present += weight
+        for label in labels:
+            key = label.casefold()
+            self.labels.setdefault(key, label)
+            self.counts[key] += weight
+            if matched:
+                self.matched[key] += weight
+
+    def rows(self, field, total):
+        rows = []
+        for key, count in sorted(self.counts.items(), key=lambda item: (-item[1], item[0])):
+            row = {"label": self.labels[key], "count": count, "percent": round(count * 100 / total, 1),
+                   "percent_label": share_label(count, total)}
+            if field == "phase":
+                row.update(matched=self.matched[key], unmatched=count - self.matched[key],
+                           match_label=share_label(self.matched[key], count),
+                           matched_percent=round(100 * self.matched[key] / count, 1))
+            rows.append(row)
+        return {"key": field, "title": CATEGORY_TITLES[field], "rows": rows,
+                "available": self.present, "missing": total - self.present, "total": total}
+
+
+class NumericCounts:
+    """Keep distinct numeric values and just enough information to deduplicate phases"""
+
+    def __init__(self):
+        self.frequencies = Counter()
+        self.multiple = Counter()
+        self.present = 0
+
+    def add(self, values, weight):
+        if not values:
+            return
+        self.present += weight
         for value in values:
-            key = value.casefold()
-            labels.setdefault(key, value)
-            counts[key] += 1
-    rows = []
-    for key, count in sorted(counts.items(), key=lambda item: (-item[1], item[0])):
-        percent = round(count * 100 / len(records), 1) if records else 0
-        rows.append({"label": labels[key], "count": count, "percent": percent})
-    return {"key": field, "title": CATEGORY_TITLES[field], "rows": rows,
-            "available": present, "missing": len(records) - present, "total": len(records)}
+            self.frequencies[value] += weight
+        if len(values) > 1:
+            self.multiple[tuple(values)] += weight
+
+    def frequent(self, *, temperatures):
+        """Return at most three repeated settings ranked by distinct objects"""
+        if len(self.frequencies) < 2:
+            return []
+        extra = Counter()
+        for values, weight in self.multiple.items():
+            for value, occurrences in Counter(values).items():
+                extra[value] += weight * (occurrences - 1)
+        candidates = ((value, count - extra[value]) for value, count in self.frequencies.items()
+                      if count > 1 and count - extra[value] > 1)
+        frequent = nsmallest(3, candidates, key=lambda row: (-row[1], row[0]))
+        labels = compact_values((value for value, _ in frequent), temperatures=temperatures)
+        return [{"label": format_number(value, len(value.as_tuple().digits)), "visible_label": labels[value],
+                 "low": str(value), "high": str(value), "inclusive": True,
+                 "count": self.frequencies[value], "object_count": objects}
+                for value, objects in frequent]
+
+
+class ChartTotals:
+    """Reduce runs in one pass so a unique temperature need not retain a whole object"""
+
+    def __init__(self):
+        self.total = self.with_models = self.noted = 0
+        self.categories = {key: CategoryCounts() for key in CATEGORY_TITLES}
+        self.numeric = {key: NumericCounts() for key in MEASURES}
+        self.results = Counter()
+        self.notes = Counter()
+        self.components = Counter()
+        self.unequal = Counter()
+        self.gaps = Counter()
+        self.types, self.modes = CategoryCounts(), CategoryCounts()
+        self.loading = Counter()
+
+    def add(self, summary, weight):
+        self.total += weight
+        pairs = summary["curve_components"]
+        categories = summary["categories"]
+        plastic = plastic_model_names(categories["plastic_model"])
+        if plastic or categories["elastic_model"]:
+            self.with_models += weight
+        for key, axis in self.categories.items():
+            labels = plastic if key == "plastic_model" else categories[key]
+            if labels:
+                axis.add(labels, weight, matched=key == "phase" and pairs)
+        for key, values in summary["numeric"].items():
+            if values:
+                self.numeric[key].add(values, weight)
+        for counts, keys in ((self.results, summary["results"]), (self.notes, summary["notes"]),
+                             (self.components, pairs), (self.unequal, summary["unequal_pairs"])):
+            for key in keys:
+                counts[key] += weight
+        if summary["notes"]:
+            self.noted += weight
+        if summary["gap"]:
+            self.gaps[summary["gap"]] += weight
+        conditions = summary["loading_pairs"]
+        if conditions:
+            # One object may report the same type with several modes, or vice versa.
+            self.types.add(text_values([kind for kind, _ in conditions]), weight)
+            self.modes.add(text_values([mode for _, mode in conditions]), weight)
+            for kind, mode in conditions:
+                self.loading[kind.casefold(), mode.casefold()] += weight
+
+    def loading_matrix(self):
+        """Use only the complete pairs for the heatmap axes"""
+        present = self.types.present
+        pairs = [{"type": self.types.labels[kind], "mode": self.modes.labels[mode], "count": count,
+                  "percent_label": share_label(count, self.total),
+                  "percent": round(count * 100 / self.total, 1)}
+                 for (kind, mode), count in self.loading.items()]
+        pairs.sort(key=lambda row: (-row["count"], row["type"].casefold(), row["mode"].casefold()))
+        return {"types": self.types.rows("loading_type", present)["rows"],
+                "modes": self.modes.rows("loading_mode", present)["rows"],
+                "pairs": pairs, "available": present, "missing": self.total - present}
 
 
 def in_bin(value, low, high, inclusive):
@@ -437,7 +688,7 @@ def in_bin(value, low, high, inclusive):
     return low <= value and (value <= high if inclusive else value < high)
 
 
-def distribution(records, measure):
+def distribution(totals, measure):
     """
     Describe numeric coverage with exact bins and explicit observation units
 
@@ -447,8 +698,8 @@ def distribution(records, measure):
 
     Parameters
     ----------
-    records : list of dict
-        Summaries in the active scope.
+    totals : ChartTotals
+        Frequencies in the active scope.
     measure : str
         Supported numeric measure.
 
@@ -458,39 +709,58 @@ def distribution(records, measure):
         Counts, quartiles, range and at most eight inclusive or half-open bins.
     """
     title, unit, observation_unit = MEASURES[measure]
-    observations = []
-    for record in records:
-        observations.extend((value, record["id"]) for value in record["numeric"][measure])
-    values = sorted(value for value, _pk in observations)
-    object_count = len({pk for _value, pk in observations})
+    counts = totals.numeric[measure]
+    frequencies = counts.frequencies
+    total, object_count = totals.total, counts.present
+    values = sorted(frequencies)
+    sample_count = frequencies.total()
     result = {
         "key": measure, "title": title, "unit": unit, "observation_unit": observation_unit,
-        "observation_count": len(values), "object_count": object_count,
-        "excluded_objects": len(records) - object_count, "bins": [], "constant": False, "offset": "",
+        "frequent": counts.frequent(temperatures=measure == "temperature"),
+        "observation_count": sample_count, "object_count": object_count,
+        "excluded_objects": total - object_count, "bins": [], "constant": False, "offset": "",
         "minimum": "Not available", "maximum": "Not available", "median": "Not available",
     }
     if not values:
         return result
-    middle = len(values) // 2
+    # Locate ranks in the original sample, including repeated runs and repeated phases.
+    cumulative = list(accumulate(frequencies[value] for value in values))
+
+    def at_rank(index):
+        return values[bisect_right(cumulative, index)]
+
+    def count_range(low, high, inclusive):
+        start = bisect_left(values, low)
+        stop = (bisect_right if inclusive else bisect_left)(values, high)
+        count = (cumulative[stop - 1] if stop else 0) - (cumulative[start - 1] if start else 0)
+        # An interval with several observations from one object has only one link target.
+        objects = count
+        for numbers, weight in counts.multiple.items():
+            hits = sum(in_bin(value, low, high, inclusive) for value in numbers)
+            if hits > 1:
+                objects -= (hits - 1) * weight
+        return count, objects
+
+    middle = sample_count // 2
     calculation_precision = max(28, max(len(value.as_tuple().digits) for value in values) + 12,
                                 values[-1].adjusted() - min(value.as_tuple().exponent for value in values) + 12)
     with localcontext() as context:
         context.prec = calculation_precision
-        median = values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+        median = at_rank(middle) if sample_count % 2 else (at_rank(middle - 1) + at_rank(middle)) / 2
         quartiles = []
         for fraction in (Decimal("0.25"), Decimal("0.75")):
-            position = (len(values) - 1) * fraction
+            position = (sample_count - 1) * fraction
             index = int(position)
             weight = position - index
-            quartiles.append(values[index] + weight * (values[min(index + 1, len(values) - 1)] - values[index]))
+            current = at_rank(index)
+            quartiles.append(current + weight * (at_rank(min(index + 1, sample_count - 1)) - current))
     q1, q3 = quartiles
-    unique = sorted(set(values))
     intervals = []
-    if len(unique) == 1:
+    if len(values) == 1:
         result["constant"] = True
-        intervals = [(unique[0], unique[0], True)]
+        intervals = [(values[0], values[0], True)]
     else:
-        bin_count = min(8, len(unique))
+        bin_count = min(8, len(values))
         with localcontext() as context:
             context.prec = calculation_precision
             width = (values[-1] - values[0]) / bin_count
@@ -498,11 +768,11 @@ def distribution(records, measure):
         intervals = [(boundaries[index], boundaries[index + 1], index == bin_count - 1)
                      for index in range(bin_count)]
     endpoints = {value for low, high, _inclusive in intervals for value in (low, high)}
-    precision = 6
-    while len({format_number(value, precision) for value in endpoints}) < len(endpoints):
-        precision += 3
-    precision = max(precision, len(values[0].as_tuple().digits), len(values[-1].as_tuple().digits),
-                    len(median.as_tuple().digits), len(q1.as_tuple().digits), len(q3.as_tuple().digits))
+    precision = calculation_precision
+    visible = compact_values([values[0], median, values[-1]], temperatures=measure == "temperature")
+    result.update(visible_minimum=visible[values[0]], visible_maximum=visible[values[-1]],
+                  visible_median=visible[median])
+    visible = compact_values(endpoints, temperatures=measure == "temperature")
     offset = Decimal(0)
     with localcontext() as context:
         context.prec = calculation_precision
@@ -518,25 +788,27 @@ def distribution(records, measure):
         display_precision += 3
     result.update(minimum=format_number(values[0], precision), maximum=format_number(values[-1], precision),
                   median=format_number(median, precision))
-    middle_matches = [pk for value, pk in observations if in_bin(value, q1, q3, True)]
+    middle_count, middle_objects = count_range(q1, q3, True)
     result["box"] = {
         "values": [values[0], q1, median, q3, values[-1]],
         "q1": format_number(q1, precision), "q3": format_number(q3, precision),
         "low": str(q1), "high": str(q3), "inclusive": True,
-        "count": len(middle_matches), "object_count": len(set(middle_matches)),
+        "count": middle_count, "object_count": middle_objects,
     }
     for low, high, inclusive in intervals:
-        matches = [pk for value, pk in observations if in_bin(value, low, high, inclusive)]
+        count, distinct = count_range(low, high, inclusive)
         if low == high:
             label = format_number(low, precision)
         else:
-            label = f"{format_number(low, precision)} – {'< ' if not inclusive else ''}{format_number(high, precision)}"
+            separator = " – " if inclusive else " – < "
+            label = format_number(low, precision) + separator + format_number(high, precision)
+        visible_label = interval_label(measure, low, high, inclusive, labels=visible)
         with localcontext() as context:
             context.prec = calculation_precision
             display_low = format_number(low - offset, display_precision)
             display_high = format_number(high - offset, display_precision)
         result["bins"].append({
-            "label": label, "count": len(matches), "object_count": len(set(matches)),
+            "label": label, "visible_label": visible_label, "count": count, "object_count": distinct,
             "low": str(low), "high": str(high), "inclusive": inclusive,
             "display_low": display_low, "display_high": display_high,
         })
@@ -544,43 +816,3 @@ def distribution(records, measure):
     for item in result["bins"]:
         item["height"] = round(item["count"] * 100 / maximum_count, 2) if maximum_count else 0
     return result
-
-
-def loading_matrix(records):
-    """
-    Count loading combinations reported together in one boundary entry
-
-    Each object contributes once per pair, even when several entries repeat it.
-    Incomplete entries do not supply either axis label for this matrix.
-
-    Parameters
-    ----------
-    records : list of dict
-        Metadata summaries for the active selection.
-
-    Returns
-    -------
-    dict
-        Observed combinations, axis categories and their object denominator.
-    """
-    available = []
-    counts = Counter()
-    for record in records:
-        pairs = record["loading_pairs"]
-        if not pairs:
-            continue
-        counts.update({(loading_type.casefold(), loading_mode.casefold()) for loading_type, loading_mode in pairs})
-        available.append({"categories": {
-            "loading_type": text_values([loading_type for loading_type, _ in pairs]),
-            "loading_mode": text_values([loading_mode for _, loading_mode in pairs]),
-        }})
-    types = category_rows(available, "loading_type")["rows"]
-    modes = category_rows(available, "loading_mode")["rows"]
-    type_labels = {row["label"].casefold(): row["label"] for row in types}
-    mode_labels = {row["label"].casefold(): row["label"] for row in modes}
-    pairs = [{"type": type_labels[type_key], "mode": mode_labels[mode_key], "count": count,
-              "percent": round(count * 100 / len(records), 1)}
-             for (type_key, mode_key), count in counts.items()]
-    pairs.sort(key=lambda row: (-row["count"], row["type"].casefold(), row["mode"].casefold()))
-    return {"types": types, "modes": modes, "pairs": pairs, "available": len(available),
-            "missing": len(records) - len(available)}

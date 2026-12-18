@@ -6,6 +6,8 @@ import json
 import re
 from urllib.parse import unquote, urlsplit
 
+from apps.charts.analytics import curve_summary, summarize_data
+from apps.charts.projections import pack_summary
 from apps.dyn_api.metadata_compat import field_name, field_value, metadata_view
 from .my_data_filters import listing_projection
 from .study_comparison import SUMMARY_VERSION, build_study_projection
@@ -156,6 +158,11 @@ def build_collection_summary(raw_data, *, graph_facets=None):
     dict
         Scalar descriptions and label groups, without retained raw metadata.
     """
+    return build_object_summaries(raw_data, graph_facets=graph_facets, include_charts=False)[0]
+
+
+def build_object_summaries(raw_data, *, graph_facets=None, include_charts=True):
+    """Share the metadata traversal and sample checks between Charts and Study"""
     conflicts = []
     data = metadata_view(raw_data, conflicts=conflicts)
     listing = listing_projection(data)
@@ -163,7 +170,9 @@ def build_collection_summary(raw_data, *, graph_facets=None):
         from .graph_facets import extract_facets
 
         graph_facets.extend(extract_facets(data, conflicts, raw_data))
-    comparison = build_study_projection(data, conflicts, original=raw_data)
+    curves = curve_summary(data)
+    chart = pack_summary(summarize_data(data, conflicts, curves, original=raw_data)) if include_charts else None
+    comparison = build_study_projection(data, conflicts, original=raw_data, curves=curves)
     parameter_map = build_map_projection(raw_data, data, conflicts)
     for first, second in conflicts:
         for field in ("identifier", "relation", "phase", "mechanical_BC"):
@@ -189,7 +198,7 @@ def build_collection_summary(raw_data, *, graph_facets=None):
             loading.append(label)
     identifier = "; ".join(_names(data.get("identifier")))
     title = "; ".join(_names(data.get("title"))) or identifier or "Untitled data object"
-    return {
+    collection = {
         "summary_version": SUMMARY_VERSION, "comparison": comparison, "parameter_map": parameter_map,
         "listing": listing,
         "title": title, "identifier": identifier,
@@ -204,3 +213,4 @@ def build_collection_summary(raw_data, *, graph_facets=None):
             "phase": {name.casefold(): name for name in phases},
         },
     }
+    return collection, chart

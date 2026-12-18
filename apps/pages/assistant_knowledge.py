@@ -188,14 +188,15 @@ TOPICS = (
         "id": "charts.overview", "question": "What does Charts show?",
         "patterns": ("charts", "statistics", "source records", "pie chart", "histogram", "统计", "图表", "饼图", "直方图"),
         "answer": "Charts starts with Public database, containing all public platform records. Choose "
-                  "My data to chart your own public uploads; Include private data also includes your "
+                  "My data to chart your own public uploads. Include private data adds your "
                   "own private uploads. Private records shared with you do not enter these statistics. "
                   "Eight cards show material phases, texture types, constitutive models, loading types "
-                  "and modes, temperature, grain number, software and stress-strain coverage. Hover over "
+                  "and modes, temperature, grain number, software and stress–strain coverage. Hover over "
                   "chart marks or labels for full names, exact counts, percentages and numeric intervals. "
-                  "Clicking a chart does not filter or navigate. More categories or More combinations shows "
-                  "remaining categories when present. View data opens the objects in the selected scope; "
-                  "open one for its curves and downloads. Search data opens the detailed Search filters "
+                  "Use Find data objects to open the records behind a count. Choose Components, "
+                  "Phases, Setup & texture, Numeric ranges or Data notes. View data opens all objects "
+                  "in the selected scope. Open an object for its curves and downloads. Search data opens "
+                  "the detailed Search filters "
                   "for all accessible objects. Counts do not establish physical comparability or scientific validity.",
         "route": "charts", "link": "Open Charts",
     },
@@ -903,13 +904,14 @@ TOPICS += (
         "patterns": ("chart counts", "category totals", "统计数量", "分类计数"),
         "answer": "Each object counts once per category label, but an object with several phases or "
                   "descriptions can appear under several labels. Those category counts can add up to "
-                  "more than the object total. Grain distributions count phase observations; their links "
+                  "more than the object total. Grain distributions count phase observations. Their links "
                   "list distinct objects. The grain box shows interpolated quartiles and the median, "
                   "with whiskers at the minimum and maximum. Loading heatmap cells count objects "
                   "with the type and mode reported together in the same mechanical boundary entry. "
                   "Repeated entries count once per object for each combination. "
-                  "The stress-strain coverage donut divides objects into matching "
-                  "and without matching components; those two counts add up to the selected total. "
+                  "The stress–strain coverage donut separates objects with a common component in stress "
+                  "and total strain from those without one. These counts add up to the selected total. "
+                  "The matched count for a phase describes whole objects that report that phase. "
                   "Read the displayed denominator and coverage for each chart. "
                   "Matching labels alone do not prove that simulation results are physically comparable.",
         "route": "charts", "link": "Open Charts",
@@ -922,8 +924,9 @@ TOPICS += (
         "answer": "Choose Public database for all public platform records, or My data for your own "
                   "public uploads. In My data, Include private data also includes your own private "
                   "uploads. Received private shares remain available through Search, outside these "
-                  "statistics. Chart marks and labels show information on hover; clicking them does "
-                  "not add filters or navigate. The dashboard has no chart selection strip. Old chart "
+                  "statistics. Hover over chart marks and labels for details. Use the separate links in "
+                  "Find data objects to open a list. Choose Narrow these results there to combine "
+                  "conditions on the same object. Old chart "
                   "selection URLs return to the overview for your data scope, preserving explicit private "
                   "inclusion. View data opens the objects in that scope. Saved selections remain supported "
                   "on the separate object list. Invalid scope choices show an error instead of exposing "
@@ -936,9 +939,10 @@ TOPICS += (
         "id": "charts.temperature", "question": "Why are some temperatures missing from Charts?",
         "patterns": ("temperature distribution", "uncharted temperature", "温度统计"),
         "answer": "Temperature statistics convert explicit supported Kelvin, Celsius and Fahrenheit "
-                  "values to Kelvin. Missing, invalid, unknown-unit and below-zero Kelvin observations "
-                  "are excluded, not counted as zero. Check the chart's coverage count, then open "
-                  "the relevant objects to inspect their supplied values and units. Stored JSON and "
+                  "values to Kelvin. Missing or invalid temperatures, unknown units and temperatures "
+                  "below absolute zero are excluded. Open Data notes and choose Temperature not charted "
+                  "to inspect these objects. Use Numeric ranges to find frequent exact settings "
+                  "and temperature intervals. Stored JSON and "
                   "exports keep the original units and values.",
         "route": "charts", "link": "Open Charts",
         "related": ("charts.quality", "prepare.units", "search.temperature"),
@@ -949,7 +953,10 @@ TOPICS += (
         "patterns": ("statistics notes", "data notes", "data quality", "scientific validation", "数据质量", "科学正确性"),
         "answer": "Upload success means the platform's required-field, identifier, sharing and resource "
                   "checks passed. It does not certify the physics or every original schema constraint. "
-                  "Charts counts describe metadata and available arrays. Open a data object's detail "
+                  "Charts counts describe metadata and available arrays. Open Data notes to see the main reason "
+                  "for each missing match. Fields to check can include several notes for one object. "
+                  "Matching components can have different lengths or require calculated equivalents. "
+                  "Open a data object's detail "
                   "page to inspect its supplied metadata and available curves. Check units, loading "
                   "conditions and the simulation method before scientific comparison or reuse.",
         "route": "charts", "link": "Open Charts",
@@ -959,8 +966,8 @@ TOPICS += (
     {
         "id": "charts.save", "question": "How do I save a chart image or its full data?",
         "patterns": ("save svg", "chart image", "保存图像", "导出图片"),
-        "answer": "Charts explores dataset coverage with counts and distributions. Select a bar or "
-                  "interval and open an object from the matching list. Its detail plot offers Download "
+        "answer": "Under Find data objects, choose a count or a View link. "
+                  "Open an object from the matching list. Its detail plot offers Download "
                   "PNG for the selected X/Y curve. For the full numeric series use curve CSV, and for "
                   "complete metadata and arrays use JSON. Charts has no Save SVG control. Saving an image does not "
                   "create a new simulation or change the original data.",

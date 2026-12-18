@@ -178,6 +178,10 @@ class DeploymentArtifactTests(SimpleTestCase):
                     "program": "python",
                     "args": ["manage.py", "backfill_graph_facets", "--all"],
                 },
+                {
+                    "program": "python",
+                    "args": ["manage.py", "backfill_chart_summaries", "--all"],
+                },
             ],
         )
 

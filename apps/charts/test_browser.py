@@ -38,8 +38,17 @@ class ChartsBrowserTests(StaticLiveServerTestCase):
         diverse = User.objects.create_user(username="charts-browser-diverse")
         narrow = User.objects.create_user(username="charts-browser-narrow")
         paired = User.objects.create_user(username="charts-browser-paired")
-        for user in (viewer, empty, sparse, diverse, narrow, paired):
+        catalog = User.objects.create_user(username="charts-browser-catalog")
+        for user in (viewer, empty, sparse, diverse, narrow, paired, catalog):
             AccountProfile.objects.create(user=user, getting_started_dismissed_at=timezone.now())
+        JSONData.objects.bulk_create([
+            JSONData(owner=catalog, access_type="c", data=valid_upload_object(
+                identifier=f"catalog-{i:02d}", phase=[{"phase_name": f"Material {i:02d}"}],
+                stress={"S11": [0, 1]}, total_strain={"E11": [0, .1]},
+                mechanical_BC=[{"loading_type": f"Type {i:02d}", "loading_mode": "static"}],
+                global_temperature=i, units={"Temperature": "F"},
+            )) for i in range(55)
+        ])
         for index in range(24):
             phase = ("Copper", "Nickel", "Steel")[index % 3]
             if index % 4 == 0:
@@ -131,6 +140,8 @@ class ChartsBrowserTests(StaticLiveServerTestCase):
         narrow_client.force_login(narrow)
         paired_client = Client()
         paired_client.force_login(paired)
+        catalog_client = Client()
+        catalog_client.force_login(catalog)
         self.client.force_login(viewer)
         environment = dict(os.environ, CHARTS_BASE_URL=self.live_server_url,
                            CHARTS_SESSION=self.client.cookies[settings.SESSION_COOKIE_NAME].value,
@@ -138,6 +149,7 @@ class ChartsBrowserTests(StaticLiveServerTestCase):
                            CHARTS_SPARSE_SESSION=sparse_client.cookies[settings.SESSION_COOKIE_NAME].value,
                            CHARTS_DIVERSE_SESSION=diverse_client.cookies[settings.SESSION_COOKIE_NAME].value,
                            CHARTS_NARROW_SESSION=narrow_client.cookies[settings.SESSION_COOKIE_NAME].value,
+                           CHARTS_CATALOG_SESSION=catalog_client.cookies[settings.SESSION_COOKIE_NAME].value,
                            CHARTS_PAIRED_SESSION=paired_client.cookies[settings.SESSION_COOKIE_NAME].value)
         if sample_cookie:
             environment.update(CHARTS_SAMPLE_SESSION=sample_cookie,

@@ -290,6 +290,8 @@ class StorageMigrationTests(TransactionTestCase):
         # An older worker can still finish writing legacy rows after the schema upgrade.
         second = old_objects.create(owner_id=owner.pk, data={"title": "During release", "values": [42]})
         self.assertEqual(JSONData.objects.filter(hdf5_payload__isnull=True).count(), 2)
+        # Current writers also need the nullable columns added after the HDF5 upgrade.
+        MigrationExecutor(connection).migrate(latest)
         call_command("backfill_hdf5", limit=1, stdout=io.StringIO())
         self.assertEqual(JSONData.objects.get(pk=first.pk).data, original)
         self.assertTrue(JSONData.objects.filter(pk=first.pk, hdf5_payload__isnull=False).exists())

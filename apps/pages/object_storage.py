@@ -11,7 +11,7 @@ from apps.dyn_api.metadata_compat import field_value, identifier_lookup
 from .object_hdf5 import ObjectStorageError, decode_object, encode_object
 
 
-STORAGE_FIELDS = ("hdf5_payload", "source_json_bytes", "source_json_digest", "identifier_lookup")
+STORAGE_FIELDS = ("hdf5_payload", "source_json_bytes", "source_json_digest", "identifier_lookup", "chart_summary")
 
 
 def check_storage_update(fields):
@@ -29,7 +29,7 @@ def with_object_labels(queryset, *, prefix=""):
     """Read the plain JSON column for labels without fetching a compressed image"""
     labels = models.ExpressionWrapper(models.F(prefix + "data"), output_field=models.JSONField())
     return queryset.defer(
-        prefix + "data", prefix + "hdf5_payload", prefix + "collection_summary",
+        prefix + "data", prefix + "hdf5_payload", prefix + "collection_summary", prefix + "chart_summary",
     ).annotate(object_labels=labels)
 
 

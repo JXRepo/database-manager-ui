@@ -1,0 +1,7 @@
+{% if page.previous or page.next %}
+  <nav class="charts-label-pages" aria-label="{{ title }} pages">
+    <span>{{ page.start }}–{{ page.end }} of {{ page.total }}</span>
+    {% if page.previous %}<a href="{{ page.previous }}">Previous</a>{% endif %}
+    {% if page.next %}<a href="{{ page.next }}">Next</a>{% endif %}
+  </nav>
+{% endif %}

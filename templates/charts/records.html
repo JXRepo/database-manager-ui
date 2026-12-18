@@ -7,21 +7,47 @@
   <li class="breadcrumb-item" aria-current="page">Data objects</li>
 {% endblock %}
 {% block charts_scope_controls %}
-  <div class="charts-heading-actions"><span class="charts-metric-total"><strong>{{ total_objects }}</strong> data object{{ total_objects|pluralize }}</span><a class="charts-button" href="{{ overview_url }}">Back to Charts</a></div>
+  <div class="charts-heading-actions" id="objects">
+    {% if scope_valid %}<span class="charts-scope-label">{{ scope_label }}{% if include_private %} · Includes private uploads{% elif scope == 'mine' %} · Public uploads only{% endif %}</span>{% endif %}
+    <span class="charts-metric-total"><strong>{{ total_objects }}</strong> data object{{ total_objects|pluralize }}</span>
+    <a class="charts-button" href="{{ overview_url }}">Back to Charts</a>
+  </div>
 {% endblock %}
 {% block charts_selection_controls %}
   {% if active_filters %}
     <nav class="charts-filter-strip" aria-label="Selected statistics">
-      {% for item in active_filters %}<a class="charts-filter" href="{{ item.url }}" title="Remove {{ item.label }}"><span>{{ item.label }}</span><span aria-hidden="true">×</span><span class="visually-hidden">Remove filter</span></a>{% endfor %}
+      {% for item in active_filters %}<a class="charts-filter" href="{{ item.url }}" title="Remove {{ item.description|default:item.label }}"><span>{{ item.label }}</span><span aria-hidden="true">×</span><span class="visually-hidden">Remove filter</span></a>{% endfor %}
       <a href="{{ clear_url }}&amp;show=objects" class="charts-clear charts-selection-clear">Clear</a>
     </nav>
   {% endif %}
 {% endblock %}
 {% block charts_workspace %}
   {% if total_objects %}
-    <section class="charts-records" id="objects" aria-label="Matching data objects">
+    {% if refinements %}
+      <details class="charts-refine"{% if open_refinements %} open{% endif %}>
+        <summary>Narrow these results</summary>
+        <div class="charts-refine-groups">
+          {% for group in refinements %}
+            <section{% if group.page %} id="{{ group.page.id }}"{% endif %}>
+              <h3>{{ group.title }}</h3>
+              {% for item in group.options %}
+                <a href="{{ item.url }}"><span>{{ item.label }}</span><strong>{{ item.count }}</strong></a>
+              {% endfor %}
+              {% include "charts/label_pagination.html" with page=group.page title=group.title %}
+            </section>
+          {% endfor %}
+        </div>
+      </details>
+    {% endif %}
+    <section class="charts-records" aria-label="Matching data objects">
       <div class="charts-table-wrap"><table class="charts-table"><thead><tr><th scope="col">Data object</th><th scope="col">Phase</th><th scope="col">Software</th><th scope="col">Mechanical results</th><th scope="col">Access</th></tr></thead>
-        <tbody>{% for row in objects_page %}<tr><td><a class="charts-object-title" href="{% url 'json_data_detail' row.id %}" title="{{ row.title }}">{{ row.title }}</a><span class="charts-object-id">{{ row.identifier }}</span></td><td><span class="charts-cell-label" title="{{ row.phase_label }}">{{ row.phase_label }}</span></td><td><span class="charts-cell-label" title="{{ row.software_label }}">{{ row.software_label }}</span></td><td><span>{{ row.result_label }}</span><small>{{ row.points }}</small></td><td><span class="charts-access{% if row.access == 'Public' %} charts-access-public{% endif %}">{{ row.access }}</span></td></tr>{% endfor %}</tbody>
+        <tbody>{% for row in objects_page %}<tr><td><a class="charts-object-title" href="{% url 'json_data_detail' row.id %}" title="{{ row.title }}">{{ row.title }}</a><span class="charts-object-id">{{ row.identifier }}</span></td><td><span class="charts-cell-label" title="{{ row.phase_label }}">{{ row.phase_label }}</span></td><td><span class="charts-cell-label" title="{{ row.software_label }}">{{ row.software_label }}</span></td><td>
+          <span>{{ row.result_label }}</span>
+          {% if row.pair_labels %}<small>Matched {{ row.pair_labels|join:", " }}</small>{% endif %}
+          {% if row.unequal_labels %}<small class="charts-length-note">Different lengths for {{ row.unequal_labels|join:", " }}</small>{% endif %}
+          {% if "derived_pair" in row.results %}<small>Equivalent requires calculation</small>{% elif "supplied_pair" in row.results %}<small>Both equivalents supplied</small>{% endif %}
+          <small>{{ row.points }}</small>
+        </td><td><span class="charts-access{% if row.access == 'Public' %} charts-access-public{% endif %}">{{ row.access }}</span></td></tr>{% endfor %}</tbody>
       </table></div>
       <nav class="charts-pagination" aria-label="Data object pages"><span>{{ objects_page.start_index }}–{{ objects_page.end_index }} of {{ total_objects }} object{{ total_objects|pluralize }}</span><div>{% if previous_url %}<a href="{{ previous_url }}" rel="prev">Previous</a>{% endif %}<span>Page {{ objects_page.number }} of {{ objects_page.paginator.num_pages }}</span>{% if next_url %}<a href="{{ next_url }}" rel="next">Next</a>{% endif %}</div></nav>
     </section>

@@ -1,19 +1,19 @@
-<svg class="charts-heatmap-svg" viewBox="0 0 390 280" role="group" aria-label="Loading type and mode from the same mechanical boundary entry; counts are distinct objects" xmlns="http://www.w3.org/2000/svg">
-  <foreignObject x="116" y="224" width="249" height="40">
+<svg class="charts-heatmap-svg" viewBox="0 0 390 {{ loading_plot.height }}" role="group" aria-label="Loading type and mode from the same mechanical boundary entry. Counts are distinct objects." xmlns="http://www.w3.org/2000/svg">
+  <foreignObject x="116" y="{{ loading_plot.mode_y }}" width="249" height="40">
     <div xmlns="http://www.w3.org/1999/xhtml" class="charts-heatmap-mode-axis">
-      <div class="charts-heatmap-mode-labels">{% for row in loading_plot.modes %}<div class="charts-svg-label charts-svg-label-center" title="{{ row.label }}">{{ row.label }}</div>{% endfor %}</div>
+      <div class="charts-heatmap-mode-labels">{% for row in loading_plot.modes %}<div class="charts-svg-label charts-svg-label-center" tabindex="0" title="{{ row.label }}">{{ row.label }}</div>{% endfor %}</div>
       <span class="charts-heatmap-axis-title">Mode</span>
     </div>
   </foreignObject>
-  <foreignObject x="0" y="48" width="108" height="165">
+  <foreignObject x="0" y="16" width="108" height="{{ loading_plot.grid_height }}">
     <div xmlns="http://www.w3.org/1999/xhtml" class="charts-heatmap-type-axis">
       <span class="charts-heatmap-axis-title charts-heatmap-type-title">Type</span>
-      <div class="charts-heatmap-type-labels">{% for row in loading_plot.types %}<div class="charts-svg-label charts-svg-label-end" title="{{ row.label }}">{{ row.label }}</div>{% endfor %}</div>
+      <div class="charts-heatmap-type-labels">{% for row in loading_plot.types %}<div class="charts-svg-label charts-svg-label-end" tabindex="0" title="{{ row.label }}">{{ row.label }}</div>{% endfor %}</div>
     </div>
   </foreignObject>
   {% for cell in loading_plot.cells %}
-    <g class="charts-heatmap-cell" role="img" tabindex="0" data-type="{{ cell.type }}" data-mode="{{ cell.mode }}" data-count="{{ cell.count }}" aria-label="{{ cell.type }} and {{ cell.mode }}: {{ cell.count }} object{{ cell.count|pluralize }}, {{ cell.percent|floatformat:'1u' }}% of selected objects.">
-      <title>{{ cell.type }} and {{ cell.mode }}: {{ cell.count }} object{{ cell.count|pluralize }}{% if cell.count %} ({{ cell.percent|floatformat:'1u' }}%){% endif %}</title>
+    <g class="charts-heatmap-cell" role="img" tabindex="0" data-type="{{ cell.type }}" data-mode="{{ cell.mode }}" data-count="{{ cell.count }}" aria-label="{{ cell.type }} and {{ cell.mode }}: {{ cell.count }} object{{ cell.count|pluralize }}, {{ cell.percent_label }}% of selected objects.">
+      <title>{{ cell.type }} and {{ cell.mode }}: {{ cell.count }} object{{ cell.count|pluralize }}{% if cell.count %} ({{ cell.percent_label }}%){% endif %}</title>
       <rect x="{{ cell.x }}" y="{{ cell.y }}" width="{{ cell.width }}" height="{{ cell.height }}" rx="4" fill="{{ cell.color }}" class="charts-heatmap-mark"/>
       <text x="{{ cell.center_x }}" y="{{ cell.center_y }}" text-anchor="middle" dominant-baseline="middle" class="charts-bar-count{% if cell.dark %} charts-on-color{% endif %}">{{ cell.count }}</text>
     </g>

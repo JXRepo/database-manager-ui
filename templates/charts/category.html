@@ -2,21 +2,22 @@
   {% for tick in plot.ticks %}<line x1="{{ tick.x }}" x2="{{ tick.x }}" y1="12" y2="{{ plot.baseline }}" class="charts-grid-line"/><text x="{{ tick.x }}" y="{{ plot.baseline|add:'20' }}" text-anchor="middle" class="charts-axis-text">{{ tick.label }}</text>{% endfor %}
   {% for row in plot.rows %}
     <g class="charts-category-row">
-    <g class="charts-bar" role="img" tabindex="0" aria-label="{{ row.label }}: {{ row.count }} object{{ row.count|pluralize }}, {{ row.percent|floatformat:'1u' }}% of selected objects." data-label="{{ row.label }}"{% if row.color %} style="--charts-bar-color: {{ row.color }}"{% endif %}>
-      <title>{{ row.label }}: {{ row.count }} object{{ row.count|pluralize }} ({{ row.percent|floatformat:'1u' }}% of selected objects)</title>
+    <g class="charts-bar" role="img" tabindex="0" aria-label="{{ row.label }}: {{ row.count }} object{{ row.count|pluralize }}, {{ row.percent_label }}% of selected objects.{% if lollipop %} {{ row.matched }} matched ({{ row.match_label }}% of objects reporting this phase).{% endif %}" data-label="{{ row.label }}"{% if row.color %} style="--charts-bar-color: {{ row.color }}"{% endif %}>
+      <title>{{ row.label }}: {{ row.count }} object{{ row.count|pluralize }} ({{ row.percent_label }}% of selected objects){% if lollipop %}. {{ row.matched }} matched ({{ row.match_label }}% of objects reporting this phase).{% endif %}</title>
       <rect x="0" y="{{ row.row_top }}" width="{{ plot.width|add:'-2' }}" height="{{ row.row_height }}" fill="transparent"/>
       {% if lollipop %}
         <g transform="translate({{ plot.bar_x }} {{ row.y|add:'11' }})">
           <line x1="0" x2="{{ row.width }}" y1="0" y2="0" class="charts-lollipop-stem"/>
-          <circle cx="{{ row.width }}" cy="0" r="6" class="charts-lollipop-dot"/>
-          <text x="{{ row.width }}" dx="13" y="4" class="charts-bar-count">{{ row.count }}</text>
+          {% if row.matched %}<line x1="0" x2="{{ row.matched_width }}" y1="0" y2="0" class="charts-match-stem"/>{% endif %}
+          <circle cx="{{ row.width }}" cy="0" r="5" class="charts-lollipop-dot"/>
         </g>
+        <text x="{{ plot.width|add:'-4' }}" y="{{ row.label_y }}" text-anchor="end" class="charts-count-pair"><tspan class="charts-match-count">{{ row.matched }}</tspan> / <tspan class="charts-bar-count">{{ row.count }}</tspan></text>
       {% else %}
         <rect x="{{ plot.bar_x }}" y="{{ row.y }}" width="{{ row.width }}" height="22" rx="3" class="charts-bar-mark"/>
         <text x="{{ row.value_x }}" y="{{ row.label_y }}" class="charts-bar-count">{{ row.count }}</text>
       {% endif %}
     </g>
-    <foreignObject x="0" y="{{ row.label_top }}" width="{{ plot.label_width }}" height="{{ row.label_height }}"><span xmlns="http://www.w3.org/1999/xhtml" class="charts-svg-label" title="{{ row.label }}: {{ row.count }} object{{ row.count|pluralize }} ({{ row.percent|floatformat:'1u' }}% of selected objects)">{% if plot.wrap_labels %}{% for line in row.label_lines %}<span class="charts-label-line">{{ line }}</span>{% endfor %}{% else %}{{ row.label }}{% endif %}</span></foreignObject>
+    <foreignObject x="0" y="{{ row.label_top }}" width="{{ plot.label_width }}" height="{{ row.label_height }}"><span xmlns="http://www.w3.org/1999/xhtml" class="charts-svg-label" title="{{ row.label }}: {{ row.count }} object{{ row.count|pluralize }} ({{ row.percent_label }}% of selected objects){% if lollipop %}. {{ row.matched }} matched ({{ row.match_label }}% of objects reporting this phase).{% endif %}">{% if plot.wrap_labels %}{% for line in row.label_lines %}<span class="charts-label-line">{{ line }}</span>{% endfor %}{% else %}{{ row.label }}{% endif %}</span></foreignObject>
     </g>
   {% endfor %}
   <text x="{{ plot.axis_title_x }}" y="{{ plot.height|add:'-2' }}" text-anchor="middle" class="charts-axis-text">Data objects</text>

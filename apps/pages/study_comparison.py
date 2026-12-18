@@ -277,7 +277,7 @@ def _comparison_conflict_path(path):
     return field_name(zero_based)
 
 
-def build_study_projection(data, conflicts=(), *, original=None):
+def build_study_projection(data, conflicts=(), *, original=None, curves=None):
     """
     Extract a bounded simulation setup projection from the compatibility view
 
@@ -292,6 +292,8 @@ def build_study_projection(data, conflicts=(), *, original=None):
         Conflicting original field paths reported by the compatibility view.
     original : dict or None, optional
         Original record used transiently to retain exact numeric text and supplied types.
+    curves : tuple or None, optional
+        Sample checks already performed on this metadata view.
 
     Returns
     -------
@@ -360,7 +362,7 @@ def build_study_projection(data, conflicts=(), *, original=None):
     fields["loading"] = _cell(entries, conflict_paths, truncated=len(conditions) > MAX_FIELD_ENTRIES)
     fields["units"] = _cell([("", "units." + name, _recorded_field(original_units, name), "scalar")
                              for name in UNIT_FIELDS if name in units], conflict_paths)
-    available, _, notes, components = curve_summary(data)
+    available, _, notes, components = curves or curve_summary(data)
     fields["outputs"] = _cell(_output_entries(data), conflict_paths)
     output_conflict = any(
         field_name(path.split(".", 1)[0]) in {"stress", "totalstrain", "plasticstrain"}

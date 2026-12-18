@@ -7,3 +7,4 @@ python manage.py collectstatic --clear --no-input
 python manage.py migrate --noinput
 python manage.py backfill_collection_summaries --all
 python manage.py backfill_graph_facets --all
+python manage.py backfill_chart_summaries --all

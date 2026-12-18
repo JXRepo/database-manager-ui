@@ -36,7 +36,7 @@
 
     {% block charts_workspace %}
       <div class="charts-intro">
-        <p>Overview of materials and simulation data.</p>
+        <p>{% if not scope_valid %}Choose a data scope to continue.{% elif scope == 'mine' %}Your {% if include_private %}public and private{% else %}public{% endif %} uploads only.{% else %}Public objects from all contributors.{% endif %}</p>
         <div class="charts-intro-actions">
           {% if total_objects %}<a class="charts-record-link charts-button charts-button-primary" href="{{ records_url }}" title="View objects in this scope">View data</a>{% endif %}
           <a class="charts-search-link charts-button" href="{% url 'search' %}?advanced=1" title="Search all accessible data">Search data</a>
@@ -54,13 +54,14 @@
           <dt title="Distinct reported texture types">Texture types</dt><dd><strong>{{ texture_count }}</strong></dd>
         </div>
         <div class="charts-metric" data-overview="matching">
-          <dt>Objects with stress–strain data</dt><dd><strong>{{ matching_count }}</strong></dd>
+          <dt>Objects with matching components</dt><dd><strong>{{ matching_count }}</strong></dd>
         </div>
       </dl>
 
       <div class="charts-dashboard-grid">
         <section class="charts-panel" data-statistic="phase" aria-labelledby="phase-heading">
           <div class="charts-panel-heading"><h2 id="phase-heading" tabindex="0" title="{{ phase_category.available }} of {{ total_objects }} objects report a phase name. Each object is counted once per phase name, ignoring the synthetic reference suffix.">Phase</h2></div>
+          {% if phase_category.rows %}<div class="charts-phase-key"><span>Objects can report several phases.</span><span><b>Matched</b> / Total</span></div>{% endif %}
           <div class="charts-plot-stage">
             {% if phase_category.rows %}{% include 'charts/category.html' with plot=phase_plot category=phase_category lollipop=True %}{% else %}<div class="charts-plot-empty"><strong>No phase reported</strong></div>{% endif %}
           </div>
@@ -68,10 +69,15 @@
         </section>
 
         <section class="charts-panel charts-results" data-statistic="results" aria-labelledby="results-heading">
-          <div class="charts-panel-heading"><h2 id="results-heading" tabindex="0" title="{{ total_objects }} objects in this scope. Available means stress and total strain are supplied for the same component.">Stress–strain coverage</h2></div>
+          <div class="charts-panel-heading"><h2 id="results-heading" tabindex="0" title="{{ total_objects }} objects in this scope. Equivalent values can be supplied or calculated from six components. A match does not establish common units or equal series lengths.">Stress–strain coverage</h2></div>
+          <p class="charts-coverage-definition">A match means stress and total strain share a component in the same object. This includes calculated equivalents.</p>
           <div class="charts-plot-stage">{% include 'charts/pie.html' %}</div>
         </section>
+      </div>
 
+      {% include "charts/discovery.html" %}
+
+      <div class="charts-dashboard-grid">
         <section class="charts-panel" data-statistic="models" aria-labelledby="models-heading">
           <div class="charts-panel-heading"><h2 id="models-heading" tabindex="0" title="{{ model_category.available }} of {{ total_objects }} objects report a named elastic or plastic model. Each bar counts objects reporting that model. The same object may appear in both families.">Constitutive models</h2></div>
           {% if model_category.rows %}<div class="charts-model-key"><span><i class="charts-key-elastic" aria-hidden="true"></i>Elastic</span><span><i class="charts-key-plastic" aria-hidden="true"></i>Plastic</span></div>{% endif %}
@@ -95,7 +101,16 @@
               <h2 id="{{ item.key }}-heading" tabindex="0" title="{{ item.object_count }} of {{ total_objects }} objects report a usable {{ item.title|lower }}.{% if item.key == 'grain_count' %} {{ item.observation_count }} phase observations: one grain number per phase. Box: middle 50%; line: median; ends: minimum and maximum.{% endif %}">{{ item.title }}{% if item.unit %} ({{ item.unit }}){% endif %}</h2>
             </div>
             {% if item.observation_count %}
-              <div class="charts-distribution-summary"><span>Median <strong>{{ item.median }}{% if item.key == 'temperature' %} K{% endif %}</strong></span><span>Min–max <strong>{{ item.minimum }}–{{ item.maximum }}{% if item.key == 'temperature' %} K{% endif %}</strong></span></div>
+              <div class="charts-distribution-summary">
+                {% if item.constant %}
+                  <span title="{{ item.median }}">Single value <strong>{{ item.visible_median }}{% if item.key == 'temperature' %} K{% endif %}</strong></span>
+                {% else %}
+                  <span title="{{ item.median }}">Median <strong>{{ item.visible_median }}{% if item.key == 'temperature' %} K{% endif %}</strong></span>
+                  {% if item.key == 'grain_count' %}<span title="First and third quartiles">Q1–Q3 <strong>{{ item.box.q1 }}–{{ item.box.q3 }}</strong></span>{% endif %}
+                  <span title="{{ item.minimum }}–{{ item.maximum }}">Min–max <strong>{{ item.visible_minimum }}–{{ item.visible_maximum }}{% if item.key == 'temperature' %} K{% endif %}</strong></span>
+                {% endif %}
+                <span>{{ item.observation_count }} {% if item.key == 'grain_count' %}phase{{ item.observation_count|pluralize }} in {{ item.object_count }} object{{ item.object_count|pluralize }}{% else %}object{{ item.observation_count|pluralize }}{% endif %}</span>
+              </div>
               <div class="charts-plot-stage">{% if item.key == 'grain_count' %}{% include 'charts/box.html' with box=item.box_plot %}{% else %}{% include 'charts/histogram.html' with histogram=item.plot %}{% endif %}</div>
             {% else %}<div class="charts-plot-stage"><div class="charts-plot-empty"><strong>{% if item.key == 'temperature' %}No usable temperature{% else %}No usable grain number{% endif %}</strong></div></div>{% endif %}
           </section>

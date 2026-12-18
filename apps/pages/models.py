@@ -6,8 +6,9 @@ from django.db import connections, models, router, transaction
 from django.contrib.auth.models import User
 from django.core.validators import URLValidator
 
+from apps.charts.projections import build_chart_summary
 from apps.dyn_api.metadata_compat import field_value
-from .collection_summary import build_collection_summary
+from .collection_summary import build_object_summaries
 from .graph_facets import INDEX_VERSION
 from .object_storage import ObjectJSONField, STORAGE_FIELDS, check_storage_update, lookup_fields, object_fields
 
@@ -66,6 +67,7 @@ class JSONDataQuerySet(models.QuerySet):
                     raise ValueError("Object updates require complete JSON values.")
             else:
                 kwargs.update(object_fields(data))
+                kwargs["chart_summary"] = build_chart_summary(data)
                 kwargs["data"] = lookup_fields(data)
             kwargs["collection_summary"] = None
             kwargs["graph_index_version"] = 0
@@ -79,6 +81,7 @@ class JSONDataQuerySet(models.QuerySet):
         for obj in objs:
             row = copy(obj)
             row._prepare_storage()
+            row.chart_summary = build_chart_summary(obj.data)
             row.data = lookup_fields(obj.data)
             rows.append(row)
         return super().bulk_update(rows, list(dict.fromkeys([*fields, *STORAGE_FIELDS])), batch_size)
@@ -115,7 +118,7 @@ class JSONDataQuerySet(models.QuerySet):
         for obj in objs:
             obj._prepare_storage()
             facets = [] if can_index else None
-            obj.collection_summary = build_collection_summary(obj.data, graph_facets=facets)
+            obj.collection_summary, obj.chart_summary = build_object_summaries(obj.data, graph_facets=facets)
             obj.graph_index_version = INDEX_VERSION if can_index else 0
             projections.append(facets)
         if update_conflicts and update_fields and "data" in update_fields:
@@ -140,7 +143,7 @@ class JSONDataManager(models.Manager.from_queryset(JSONDataQuerySet)):
     """Avoid transferring the same HDF5 image twice on ordinary record reads"""
 
     def get_queryset(self):
-        return super().get_queryset().defer("hdf5_payload")
+        return super().get_queryset().defer("hdf5_payload", "chart_summary")
 
 
 class JSONData(models.Model):
@@ -161,6 +164,8 @@ class JSONData(models.Model):
         Source fingerprint used by saved analyses
     collection_summary : dict or None
         Derived collection labels without raw arrays, or missing for legacy data
+    chart_summary : bytes or None
+        Compressed statistical labels, scalar values and series availability
     identifier_fingerprint : str
         Historical SHA256 digest retained for old records and unused by new uploads
     identifier_lookup : str
@@ -179,6 +184,7 @@ class JSONData(models.Model):
     source_json_bytes = models.PositiveBigIntegerField(null=True, editable=False, serialize=False)
     source_json_digest = models.CharField(max_length=32, null=True, editable=False, serialize=False)
     collection_summary = models.JSONField(null=True, blank=True, editable=False)
+    chart_summary = models.BinaryField(null=True, editable=False, serialize=False)
     graph_index_version = models.PositiveSmallIntegerField(default=0, db_default=0, editable=False, db_index=True)
     identifier_fingerprint = models.CharField(
         max_length=64, blank=True, default="", db_index=True, editable=False,
@@ -227,7 +233,7 @@ class JSONData(models.Model):
         if (fields is None and "data" not in deferred) or (fields and "data" in fields):
             self._prepare_storage()
             facets = []
-            self.collection_summary = build_collection_summary(self.data, graph_facets=facets)
+            self.collection_summary, self.chart_summary = build_object_summaries(self.data, graph_facets=facets)
             self.graph_index_version = INDEX_VERSION
             if fields is not None:
                 kwargs["update_fields"] = set(fields) | {*STORAGE_FIELDS, "collection_summary", "graph_index_version"}

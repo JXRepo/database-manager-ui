@@ -1,6 +1,7 @@
 {% if category.more_plot %}
-  <details class="charts-more-categories">
-    <summary>{% if category.key == 'loading' %}More combinations{% else %}More categories{% endif %}<span>{{ category.more_plot.rows|length }}</span></summary>
+  <details class="charts-more-categories" id="{{ category.more.id }}"{% if category.more.active %} open{% endif %}>
+    <summary>{% if category.key == 'loading' %}More combinations{% else %}More categories{% endif %}<span>{{ category.more.total }}</span></summary>
     <div class="charts-more-plot">{% include 'charts/category.html' with plot=category.more_plot %}</div>
+    {% include "charts/label_pagination.html" with page=category.more title=category.title %}
   </details>
 {% endif %}

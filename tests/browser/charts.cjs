@@ -323,9 +323,53 @@ function exactEighths(value) {
       await navigate(await evaluate('document.querySelector(".charts-clear").getAttribute("href")'), enhanced);
       assert.equal(await evaluate('document.querySelectorAll(".charts-filter").length'), 0);
     }
+    async function captureFinder(name) {
+      if (!process.env.CHARTS_SCREENSHOT_DIR) return;
+      const shot = await command('Page.captureScreenshot', {format: 'png'});
+      writeFileSync(join(process.env.CHARTS_SCREENSHOT_DIR, name + '.png'), Buffer.from(shot.data, 'base64'));
+    }
+    async function openFinderLink(selector, count) {
+      stage = 'open data from ' + selector;
+      const link = 'document.querySelector(' + JSON.stringify(selector) + ')';
+      assert.ok(await evaluate(link + '.checkVisibility()'), selector + ' must be visible');
+      const path = await evaluate(link + '.href');
+      await evaluate(link + '.focus()');
+      await pressKey('Enter', 'Enter', 13);
+      await until('location.href === ' + JSON.stringify(path) + ' && document.readyState === "complete" && !!document.querySelector(".charts-records")');
+      assert.equal(await evaluate('Number(document.querySelector(".charts-metric-total strong").textContent)'), count);
+      assert.equal(await evaluate('document.querySelectorAll(".charts-object-id").length'), Math.min(count, 10));
+      assert.ok(await evaluate('document.querySelector(".charts-heading-actions").getBoundingClientRect().top >= document.querySelector(".pc-header").getBoundingClientRect().bottom - 1'));
+      assert.ok(await evaluate('!document.body.textContent.includes("hidden-private-marker") && !document.body.textContent.includes("shared-record")'));
+    }
+    async function checkFinder(enhanced, takeScreenshots = false) {
+      stage = 'keyboard navigation in the object finder';
+      await evaluate('document.querySelector("#browse-components").focus()');
+      const startingUrl = await evaluate('location.href');
+      for (const name of ['components', 'phases', 'setup', 'ranges', 'notes']) {
+        if (name !== 'components') await pressKey('ArrowRight', 'ArrowRight', 39);
+        const visible = await evaluate('[...document.querySelectorAll(".charts-browse-pane")].filter(p => p.checkVisibility()).map(p => p.id)');
+        assert.deepEqual(visible, ['find-' + name]);
+        assert.equal(await evaluate('location.href'), startingUrl);
+        const overflow = await evaluate(`(() => {
+          const pane = [...document.querySelectorAll(".charts-browse-pane")].find(p => p.checkVisibility());
+          return {id: pane.id, width: pane.clientWidth, content: pane.scrollWidth,
+            children: [...pane.querySelectorAll("*")].filter(p => p.scrollWidth > p.clientWidth + 1)
+              .slice(0, 5).map(p => [p.tagName, p.className, p.clientWidth, p.scrollWidth])};
+        })()`);
+        assert.ok(overflow.content <= overflow.width + 1, JSON.stringify(overflow));
+        assert.ok(await evaluate('[...document.querySelectorAll(".charts-discovery a")].every(a => new URL(a.href).searchParams.get("show") === "objects")'));
+        if (takeScreenshots) {
+          await evaluate('document.querySelector(".charts-discovery").scrollIntoView({block:"center",behavior:"instant"})');
+          await captureFinder('find-' + name);
+        }
+      }
+      await pressKey('ArrowRight', 'ArrowRight', 39);
+      assert.ok(await evaluate('document.querySelector("#browse-components").checked'));
+      assert.equal(await evaluate('document.querySelector(".charts-page").classList.contains("charts-js")'), enhanced);
+    }
     async function assertFixedDashboard() {
       assert.deepEqual(await evaluate('[...document.querySelectorAll(".charts-metric > dt")].map(label => label.textContent)'),
-        ['Data objects', 'Material phases', 'Texture types', 'Objects with stress–strain data']);
+        ['Data objects', 'Material phases', 'Texture types', 'Objects with matching components']);
       assert.equal(await evaluate('document.querySelectorAll(".charts-metrics details, .charts-metrics select, .charts-metric > small").length'), 0);
       const totals = await evaluate('[...document.querySelectorAll(".charts-metric dd")].map(value => value.textContent.trim())');
       assert.ok(totals.every(value => /^\d+$/.test(value)));
@@ -552,7 +596,7 @@ function exactEighths(value) {
         assert.ok(temperature.yGap > 0 && temperature.xGap > 0 && Math.abs(temperature.yGap - temperature.xGap) <= 1,
           `${label}: temperature axis titles need equal visible gaps at ${width}: ${JSON.stringify(temperature)}`);
         assert.match(temperature.coverage, /^\d+ of \d+ objects report a usable temperature/);
-        assert.match(temperature.summary, /Min–max/);
+        assert.match(temperature.summary, /Min–max|Single value/);
         temperature.xLabels.forEach((tick, index) => {
           assert.ok(!index || tick.left > temperature.xLabels[index - 1].right + 3,
             `${label}: temperature interval labels overlap at ${width}: ${JSON.stringify(temperature.xLabels)}`);
@@ -645,8 +689,26 @@ function exactEighths(value) {
     assert.ok(tableHeaders.some(header => /%|share|percentage/i.test(header)));
     for (const width of [1280, 1440, 1920]) {
       await layout('dashboard-overview', width);
+      await checkFinder(true, width === 1440);
       await comparePageHeadings(width);
     }
+    assert.equal(await evaluate('document.querySelector("[data-label=Copper] .charts-match-count").textContent'), '2');
+    assert.match(await evaluate('document.querySelector("[data-label=Copper]").dataset.chartTooltip'), /2 matched \(50.0%/);
+    await evaluate('document.querySelector("#browse-components").focus()');
+    await pressKey('ArrowRight', 'ArrowRight', 39);
+    await openFinderLink('#find-phases a[aria-label="View all 4 for Copper"]', 4);
+    await evaluate('document.querySelector(".charts-refine summary").focus()');
+    await pressKey('Enter', 'Enter', 13);
+    await captureFinder('narrow-results');
+    await openFinderLink('.charts-refine a[href*="pair=equivalent"]', 2);
+    assert.equal(await evaluate('new URLSearchParams(location.search).get("phase")'), 'Copper');
+    assert.equal(await evaluate('document.querySelectorAll(".charts-filter").length'), 2);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".charts-object-id")].map(el => el.textContent)'),
+      ['charts-browser-18', 'charts-browser-6']);
+    await navigate();
+    await openFinderLink('[data-open-coverage=without_matching]', 6);
+    assert.ok(await evaluate('[...document.querySelectorAll(".charts-table tbody tr")].every(row => row.textContent.includes("Different components"))'));
+    await navigate();
     await searchData();
     assert.equal(await evaluate('document.querySelectorAll("[data-statistic=phase] .charts-more-categories").length'), 0);
     await inspectCharts(['#phase-heading', '#results-heading', '#models-heading', '#loading-heading',
@@ -740,6 +802,9 @@ function exactEighths(value) {
     await navigate('/charts/?scope=mine', false);
     assert.equal(await evaluate('document.querySelector(".charts-page").classList.contains("charts-js")'), false);
     assert.ok(await evaluate('getComputedStyle(document.querySelector(".charts-scope-form .charts-apply")).display !== "none"'));
+    await checkFinder(false);
+    await openFinderLink('[data-pair=equivalent]', 6);
+    await navigate('/charts/?scope=mine', false);
     await searchData(false);
     await evaluate('window.scrollTo(0, 0)');
     const visible = await evaluate(`(() => {
@@ -804,6 +869,7 @@ function exactEighths(value) {
       .map(bar => bar.dataset.label.match(/\\((Elastic|Plastic)\\)$/)[1])`), ['Elastic', 'Elastic', 'Elastic', 'Plastic']);
     assert.equal(await evaluate('document.querySelectorAll(".charts-heatmap-svg g > .charts-heatmap-mark").length') > 0, true);
     for (const width of [1280, 1440, 1920]) await layout('varied-long-categories', width);
+    await checkFinder(true);
     await evaluate('document.querySelector("[data-statistic=models] .charts-more-categories").open = true');
     for (const width of [1280, 1440, 1920]) await layout('expanded-models', width);
     await inspectCharts(['[data-statistic=models] .charts-more-categories .charts-bar',
@@ -867,6 +933,28 @@ function exactEighths(value) {
     assert.equal(await evaluate('document.querySelector(".charts-metric-total strong").textContent'), '1');
     await assertLegacyListCount({path: '/charts/?scope=mine&include_private=1&note=temperature_excluded', count: 1});
     assert.deepEqual(await evaluate('new URLSearchParams(location.search).getAll("note")'), []);
+    await command('Network.setCookie', {name: process.env.CHARTS_COOKIE_NAME, value: process.env.CHARTS_CATALOG_SESSION,
+      url: process.env.CHARTS_BASE_URL, path: '/'});
+    await navigate('/charts/?scope=mine&include_private=1');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".charts-metric dd")].map(el => el.textContent.trim())'),
+      ['55', '55', '0', '0']);
+    await evaluate('document.querySelector("#more-phase").open = true');
+    await navigate(await evaluate('document.querySelector("#more-phase .charts-label-pages a").getAttribute("href")'));
+    await assertPrivate();
+    assert.ok(await evaluate('document.querySelector("#more-phase").open && document.querySelector("#more-phase").innerText.includes("Material 30")'));
+    await evaluate('document.querySelector("#browse-components").focus()');
+    await pressKey('ArrowRight', 'ArrowRight', 39);
+    await navigate(await evaluate('document.querySelector("#find-phases .charts-label-pages a").getAttribute("href")'));
+    await assertPrivate();
+    assert.ok(await evaluate('document.querySelector("#browse-phases").checked'));
+    await openFinderLink('#find-phases a[aria-label="View 1 unmatched for Material 24"]', 1);
+    assert.equal(await evaluate('document.querySelector(".charts-object-id").textContent'), 'catalog-24');
+    assert.match(await evaluate('document.querySelector(".charts-table tbody").innerText'), /Unrecognized arrays/);
+    await navigate('/charts/?scope=mine&include_private=1');
+    await evaluate('document.querySelector("#browse-components").focus()');
+    await pressKey('ArrowLeft', 'ArrowLeft', 37);
+    await openFinderLink('#find-notes a[href*="gap=unmapped"]', 55);
+    await assertPrivate();
     if (process.env.CHARTS_SAMPLE_SESSION) {
       await command('Network.setCookie', {name: process.env.CHARTS_COOKIE_NAME, value: process.env.CHARTS_SAMPLE_SESSION,
         url: process.env.CHARTS_BASE_URL, path: '/'});
@@ -877,13 +965,17 @@ function exactEighths(value) {
       await assertFixedDashboard();
       assert.equal((await categorySummary('phase', 'Copper')).count, 1);
       assert.equal((await categorySummary('software', 'Abaqus')).count, 1);
-      assert.match(await evaluate('document.querySelector("[data-statistic=temperature] .charts-distribution-summary").textContent'), /Median\s+298/);
-      assert.match(await evaluate('document.querySelector("[data-statistic=temperature] .charts-distribution-summary").textContent'), /Min–max\s+298–298 K/);
+      assert.match(await evaluate('document.querySelector("[data-statistic=temperature] .charts-distribution-summary").textContent'), /Single value\s+298 K/);
       assert.match(await evaluate('document.querySelector("[data-statistic=temperature] h2").dataset.chartTooltip'), /1 of 1 objects report a usable temperature/);
       assert.ok(await evaluate('document.querySelector("[data-statistic=temperature] h2").textContent.includes("(K)")'));
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.charts-metric dd')]
         .map(value => value.textContent.trim())`), ['1', '1', '1', '1']);
       for (const width of [1280, 1440, 1920]) await layout('sample-copper', width);
+      assert.match(await evaluate('document.querySelector("#find-components").innerText'), /Calculation needed \(1\)/);
+      await openFinderLink('#find-components a[href*="unequal=23"]', 1);
+      await assertPrivate();
+      assert.match(await evaluate('document.querySelector(".charts-table tbody").innerText'), /Different lengths for 23, Equivalent/);
+      await navigate('/charts/?scope=mine&include_private=1');
       await inspectCharts(['.charts-lollipop-dot', '[data-statistic=models] .charts-bar', '.charts-pie-slice',
         '.charts-heatmap-cell', '.charts-box-selection', '.charts-bin', '.charts-bubble', '.charts-column']);
       await assertLegacyListCount({path: '/charts/?scope=mine&include_private=1&phase=Copper', count: 1});
